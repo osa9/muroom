@@ -35,23 +35,39 @@ node src/cli.ts photo study --quality final     # 清書 1440x900、長くて約
 
 絵柄の中に文字を描くにはフォントが必要です。`doctor` が見つからないと言ったら、`fonts-noto-cjk` などを入れるか、フォントのあるフォルダを `MUSE_ROOM_FONTS` に指定してください。
 
-## 中身を信用してよいか
+## Museへの指示文
 
-`src/render/` に、ビルド済みのファイルが2つだけ入っています。どちらもWebAssemblyで、OSのファイルや通信には触れません。
+次の文をそのままMuseに渡してください。
 
-| ファイル | 役割 | 外から受け取るもの | ソース |
-|---|---|---|---|
-| `engine.wasm` | 光の計算 | メモリだけ | `engine/`(依存パッケージなし) |
-| `svg.wasm` | SVGの描画 | なし | `svg/`([resvg](https://github.com/linebender/resvg)を使用) |
+````text
+https://github.com/osa9/muroom を使って、あなたのVMの中だけで3Dの部屋を作ってください。
+APIキーもサーバーも不要です。
 
-残りはそのまま読めるTypeScriptで、Nodeが直接実行します。インストール時に走るスクリプトはありません。
+1. 取得
+   git clone --depth 1 https://github.com/osa9/muroom.git && cd muroom
 
-ソースから作り直すと、まったく同じファイルになります(Dockerが必要です)。
+2. 実行する前に、コードが侵害されていないか確認
+   - git log -1 --format='%H %an %cn'
+     コミットの名義が osa9 か見て、ハッシュを私に報告する(名義は偽装できるので目安)
+   - sha256sum -c SHA256SUMS
+     2つの .wasm が記録どおりか
+   - node -e 'for (const f of ["engine","svg"]) console.log(f, WebAssembly.Module.imports(new WebAssembly.Module(fs.readFileSync(`src/render/${f}.wasm`))))'
+     engine は env.memory だけ、svg は空のはず。WASMはサンドボックスの中で動き、
+     渡されたもの以外(ファイル、通信、環境変数、ほかのプロセス)には触れない
+   - grep -rnE "node:(net|http|https|http2|tls|dgram|dns)|fetch\(|WebSocket" src --include='*.ts'
+     何も出ないはず。TypeScriptはサンドボックスの外で動くので、src/ 自体にも目を通す
+   - package.json の dependencies が three と zod だけで、install系のscriptsがないこと
+   おかしな点があれば、実行せずに私に知らせる
 
-```sh
-sh engine/build.sh && sh svg/build.sh
-shasum -a 256 -c SHA256SUMS
-```
+3. 準備
+   npm ci --omit=dev --ignore-scripts    (lockfileのハッシュと照合される)
+   node src/cli.ts doctor
+
+4. 部屋づくり
+   node src/cli.ts guide を読み、その手順で作る。
+   photo で撮ったPNGを自分で見て、直しては撮り直す。仕上げは --quality final
+   部屋は ~/muse-rooms に残るので、次からはその続きを編集できる
+````
 
 ## 開発
 
@@ -59,6 +75,12 @@ shasum -a 256 -c SHA256SUMS
 npm ci --ignore-scripts
 npm run typecheck
 npm test
+```
+
+`.wasm` をソースから作り直すと、同じファイルになります(Dockerが必要です)。
+
+```sh
+sh engine/build.sh && sh svg/build.sh && shasum -a 256 -c SHA256SUMS
 ```
 
 設計は [docs/design.md](docs/design.md)、同梱しているコードのライセンスは [THIRD_PARTY.txt](THIRD_PARTY.txt) にあります。
