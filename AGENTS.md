@@ -1,6 +1,6 @@
 # For agents
 
-**Using the app** (building rooms): read README.md. It says what the app does to your machine, how to check the code before running it, and how to start. Then follow `node src/cli.ts guide`. Rooms live outside this folder, in `~/muse-rooms`.
+**Using the app** (building rooms): see "Museへ" in README.md, then `node src/cli.ts guide`. Rooms live outside this folder, in `~/muse-rooms`.
 
 **Changing the app**: read `docs/design.md` first.
 - TypeScript runs directly in Node: erasable syntax only, `.ts` import paths, no build step.

@@ -145,13 +145,8 @@ A whole room seen from inside, on a rainy night (save as a file, then new <room>
  {"id":"lamp","object":"builtin:desk_lamp","position":[0.65,0.74,-1.7]},{"id":"mug","object":"builtin:mug","position":[0.35,0.74,-1.45]},
  {"id":"floor_lamp","object":"builtin:floor_lamp","position":[-1.6,0,-1.55]},{"id":"rug","object":"builtin:rug_round","position":[-0.2,0,0.1]}]}`,
   memories: () => `# Rooms made from memories
-For requests such as "the room we would share", "put our episodes into it" or "a room that feels like me".
-1. Gather: read the posts, talks or notes you already have access to. Pick 4-8 episodes with feeling in them, not only the newest: first times, running jokes, promises, favourite food, music, places, things that went wrong and became funny. This app cannot read them for you and sends nothing anywhere.
-2. Turn each into something visible. Say what happened through an object, not a caption: the mug one of you always leaves half full, tickets pinned to the wall, an umbrella drying by the door, a game paused on the screen, two different cushions. Make your own objects and drawings for these (topics layers, textures); builtin furniture is for the rest. Real pictures you have can hang in a frame (image textures).
-3. Let the relationship shape the layout: two seats that face each other or the same window, a shared table with both sides in use, one corner for each person's habits, one spot for what you do together. Season, hour and weather can come from an episode as well.
-4. Put the dearest item where the opening camera or a lamp leads the eye, and add a close-up camera for each item that deserves one.
-5. Keep to what really happened. If you fill a gap or are unsure, say so instead of presenting it as a memory. Leave full names, addresses, schedules and other private details out of the picture: photos get passed on.
-6. When you show the photos, add a short list: which item, where it is, which episode it comes from. Then ask what is missing.`,
+Choose the episodes yourself, from what you can already read. Show them through objects, drawings, layout, light and weather rather than captions; make your own objects for the ones that matter.
+Keep to what really happened, and leave private details out of the picture. With the photos, say which item comes from which episode.`,
 }
 export const TOPICS = Object.keys(topics)
 export const guide = (topic: string) => (topics[topic] ?? topics.start)()
