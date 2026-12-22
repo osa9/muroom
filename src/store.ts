@@ -37,7 +37,7 @@ export class Store {
       const p = SHAPES[kind].safeParse(merge ? patch(old, raw) : raw); if (p.success) ready.push({ kind, id, doc: p.data }); else problems.push(...issues(p.error).split('\n').map(l => `${name}.${l}`))
     }
     const has = (kind: Kind, id: string) => ready.some(r => r.kind === kind && r.id === id) || !!this.entry(kind, id)
-    for (const r of ready) { const refs = noRefs(); if (r.kind === 'objects') objectRefs(r.doc as ObjectDoc, refs); if (r.kind === 'materials') materialRefs(r.doc as MaterialDoc, refs); this.missing(refs, has).forEach(m => problems.push(`${r.kind}.${r.id}: ${m}`)); if (r.kind === 'textures') for (const l of (r.doc as TextureDoc).layers) if (l.asset && !existsSync(join(this.assets, l.asset))) problems.push(`textures.${r.id}: picture ${l.asset} was not added (muse-room image <file>)`) }
+    for (const r of ready) { const refs = noRefs(); if (r.kind === 'objects') objectRefs(r.doc as ObjectDoc, refs); if (r.kind === 'materials') materialRefs(r.doc as MaterialDoc, refs); this.missing(refs, has).forEach(m => problems.push(`${r.kind}.${r.id}: ${m}`)); if (r.kind === 'textures') for (const l of (r.doc as TextureDoc).layers) if (l.asset && !existsSync(join(this.assets, l.asset))) problems.push(`textures.${r.id}: picture ${l.asset} was not added (node src/cli.ts image <file>)`) }
     if (problems.length) throw new Refused('Nothing was saved. Fix these and try again:\n' + problems.slice(0, 20).join('\n')); if (!ready.length) throw new Refused('Nothing to save: give textures, materials or objects.')
     for (const r of ready) { mkdirSync(join(this.home, 'library', r.kind), { recursive: true }); write(this.file(r.kind, r.id), r.doc) } return ready
   }

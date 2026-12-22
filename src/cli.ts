@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// muse-room: every command reads and writes files on this machine only.
+// muroom: every command reads and writes files on this machine only.
 // Results are JSON on stdout; mistakes are explained on stderr with exit code 1.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -7,7 +7,8 @@ import { parseArgs } from 'node:util'
 import { KINDS, Refused, Store, type Kind } from './store.ts'
 import type { CameraView, ObjectDoc, Placement, Vec3 } from './core/schema.ts'
 
-const HELP = `muse-room - build small 3D rooms and photograph them, all on this machine
+const HELP = `muroom - build small 3D rooms and photograph them, all on this machine
+Run in the muroom folder: node src/cli.ts <command>
 
   guide [topic]                      how to build rooms; read "start" first
 Rooms
@@ -37,7 +38,7 @@ Rooms are kept in ${new Store().home} (set MUSE_ROOM_HOME to change that).`
 
 const { values: o, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: { help: { type: 'boolean', short: 'h' }, yes: { type: 'boolean' }, patch: { type: 'boolean' }, force: { type: 'boolean' }, mine: { type: 'boolean' }, find: { type: 'string' }, remove: { type: 'string' }, camera: { type: 'string' }, position: { type: 'string' }, target: { type: 'string' }, fov: { type: 'string' }, quality: { type: 'string', default: 'draft' }, aspect: { type: 'string', default: 'wide' }, size: { type: 'string' }, time: { type: 'string', default: '2' }, dof: { type: 'string' }, focus: { type: 'string' }, out: { type: 'string' }, threads: { type: 'string' }, limit: { type: 'string' } } })
 const [command = 'help', ...args] = positionals, store = new Store(), print = (v: unknown) => console.log(typeof v === 'string' ? v : JSON.stringify(v))
-const need = (i: number, what: string) => { const v = args[i]; if (!v) throw new Refused(`${command} needs ${what}. See muse-room --help.`); return v }
+const need = (i: number, what: string) => { const v = args[i]; if (!v) throw new Refused(`${command} needs ${what}. See node src/cli.ts help.`); return v }
 const json = (s: string): unknown => { const t = s === '-' ? readFileSync(0, 'utf8') : /^\s*[[{]/.test(s) ? s : existsSync(s) ? readFileSync(s, 'utf8') : (() => { throw new Refused(`There is no file "${s}".`) })(); try { return JSON.parse(t) } catch (e) { throw new Refused(`That is not valid JSON: ${(e as Error).message}`) } }
 const number = (name: string, v: string | undefined, min: number, max: number) => { if (v === undefined) return undefined; const n = Number(v); if (!(n >= min && n <= max)) throw new Refused(`--${name} must be a number from ${min} to ${max}.`); return n }
 const point = (name: string, v: string | undefined) => { if (v === undefined) return undefined; const p = v.split(',').map(Number); if (p.length !== 3 || p.some(x => !Number.isFinite(x) || Math.abs(x) > 60)) throw new Refused(`--${name} must be x,y,z in metres.`); return p as Vec3 }
@@ -95,6 +96,6 @@ const commands: Record<string, () => unknown> = {
   },
 }
 try {
-  const run = Object.hasOwn(commands, command) && !o.help ? commands[command] : o.help ? commands.help : null; if (!run) throw new Refused(`There is no command "${command}". See muse-room --help.`)
+  const run = Object.hasOwn(commands, command) && !o.help ? commands[command] : o.help ? commands.help : null; if (!run) throw new Refused(`There is no command "${command}". See node src/cli.ts help.`)
   print(await run())
 } catch (e) { console.error(e instanceof Refused || (e as NodeJS.ErrnoException).code === 'ENOENT' ? (e as Error).message : e); process.exitCode = 1 }

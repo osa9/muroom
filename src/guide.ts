@@ -7,6 +7,7 @@ import { BUILTIN_OBJECTS } from './core/objects.ts'
 const list = (o: object) => Object.keys(o).join(', ')
 const topics: Record<string, () => string> = {
   start: () => `# Start
+Run commands in the muroom folder as: node src/cli.ts <command>. Longer documents are easier as files: node src/cli.ts new study /tmp/study.json
 Units are metres and degrees. +X is right/east, +Y is up, +Z comes toward the viewer (south). The floor's middle is [0,0,0] and its surface is y=0.
 A new room is 5 x 5 m, 2.6 m high, with two walls: "north" (at the back right of the default view, z = -depth/2) and "west" (back left, x = -width/2). The default camera looks from the south-east, above, like a dollhouse. Everything is editable.
 
@@ -19,14 +20,14 @@ Order that works well:
 
 Real sizes help: desk 0.72 high, chair seat 0.44, sofa seat 0.4, table 0.4 (low) / 0.72, door 2.0 x 0.8, shelf depth 0.3, mug 0.095 high, book 0.21 x 0.15 x 0.02, TV 55" 1.23 x 0.71.
 What makes a picture good: warm lamps against cool ambient light; strips of light hidden behind furniture; at least one bright and one dark area; bevelled edges; two or three materials per object; slightly irregular rotation of small items (jitter); nothing floating.
-Other topics: room, camera, lighting, materials, textures, geometry, layers, animation, volumes, examples, library, photos.`,
-  room: () => `# Room document (muse-room new <room> <file>, muse-room edit <room> <file>)
+Other topics: room, camera, lighting, materials, textures, geometry, layers, animation, volumes, examples, library, photos, memories (rooms about real people and shared episodes).`,
+  room: () => `# Room document (node src/cli.ts new <room> <file>, node src/cli.ts edit <room> <file>)
 { name, description, visibility (only matters if the room is published later),
   layout: { width, depth, height,
     floor: { material, edgeMaterial, thickness, points:[[x,z],...] for a non-rectangular floor, zones:[{id, points:[[x,z],...], material, raise}] },   // zones: tatami area, tiled kitchen, platform (raise 0.2) or pit (raise -0.3)
     ceiling: { enabled:false, material },
     walls: [{ id, side:"north|south|east|west" OR from:[x,z],to:[x,z], height, base, thickness:0.12, align:"outside|center", material, outerMaterial, edgeMaterial,
-      wainscot:{height, material, cap}, baseboard:true, cutaway,
+      wainscot:{height, material, cap: rail thickness 0-0.3}, baseboard:true, cutaway,
       openings:[{ id, kind:"window|door|opening", x, y, width, height, shape:"rect|arch|round", frame:0.05, frameMaterial, grid:[cols,rows], pane: material or null for a hole, sill, open: door angle }] }],
     baseboard: { height, depth, material } | null, cutaway:true },
   lights:[...], environment:{...}, render:{...}, cameras:[...], view:{...}, placements:[...] }
@@ -54,7 +55,8 @@ environment:{ preset: ${ENVIRONMENTS.join(' | ')},
   sunAzimuth (0 north .. 90 east .. 180 south .. 270 west), sunElevation, sunColor, sunIntensity (0-8), sunSoftness, skyTop, skyHorizon, ground, skyIntensity, glow, glowIntensity, clouds 0-1, stars 0-1, moon 0-1, aurora 0-1,
   backdrop: none|city|mountains|forest|ocean|hills, backdropColor, backdropLights (city windows), backdropHeight 0-1, weather: none|rain|snow|petals|fireflies, weatherAmount 0-1,
   background: "environment" | "color", backgroundColor, backgroundColor2 (edge of a soft gradient), bounce (strength of sky light indoors) }
-Every field overrides the preset. Windows always look out at the environment even when background is "color". For sun through a window, the sun must be on that wall's side: north window -> sunAzimuth about 330-30, west window -> 250-310.
+Every field overrides the preset. Rain at night: the "rain" preset is a grey day, so darken it: {"preset":"rain","skyTop":"#0a0f1c","skyHorizon":"#33405c","ground":"#08090e","skyIntensity":0.6,"backdropLights":1.6,"weatherAmount":1}. Falling rain is thin and faint; drops on the pane (tiny repeated spheres of builtin:glass) and a wet-looking dark floor say "rain" more clearly.
+Windows always look out at the environment even when background is "color". For sun through a window, the sun must be on that wall's side: north window -> sunAzimuth about 330-30, west window -> 250-310.
 render:{ exposure, toneMapping: agx|aces|neutral|linear, contrast, saturation, temperature -1..1, tint, bloom, bloomRadius, bloomThreshold, vignette, grain, dof, focus:[x,y,z], ambient (flat fill light), ambientColor, giBounces 0-6, giIntensity, reflections }
 photo reports meanBrightness: 0.12-0.25 suits night scenes, 0.35-0.55 day scenes.`,
   materials: () => `# Materials
@@ -70,7 +72,7 @@ Layer: { type, colors:["#..",..up to 4], blend: normal|multiply|screen|overlay|a
 Types: ${PATTERNS.join(', ')}.
 All patterns repeat seamlessly. planks/herringbone/wood: colors are the wood tones, grain 0-1. tiles/brick: colors [tile, tile variation, grout], gap = grout width as a share of a tile. stripes/dots: with one color the rest is transparent; gap = stripe share or dot radius. gradient: angle 0 goes bottom to top.
 svg: {"type":"svg","svg":"<svg viewBox='0 0 400 300'>...</svg>","rect":[x,y,w,h]} draws any picture, pattern, poster, label, book spine or user interface. rect is a share of the texture from its top left. Text works. No scripts, links or external files.
-image: {"type":"image","asset":"<hash>"} uses a PNG/JPEG/WebP you added (muse-room image <file> adds it and prints the hash).
+image: {"type":"image","asset":"<hash>"} uses a PNG/JPEG/WebP you added (node src/cli.ts image <file> adds it and prints the hash).
 Builtin textures: ${list(TEXTURES)}`,
   geometry: () => `# Geometry (in a mesh layer). Shapes are centred on the layer position unless noted.
 box {size:[x,y,z], bevel:0.004}            cushion {size, puff 0-1}  pillows, seats, mattresses
@@ -85,6 +87,7 @@ blob {shapes:[{shape: sphere|ellipsoid|box|capsule|cylinder|torus|cone, position
   sizes: sphere r; ellipsoid [rx,ry,rz]; box full [x,y,z]; capsule r with "to" as its other end (and radiusEnd); cylinder [r,height]; torus [ring,tube]; cone [r,height]
 modifiers:[{type:"bend",angle,axis}, {type:"twist",angle}, {type:"taper",top}, {type:"noise",amount,scale}] work along Y.
 repeat:[{count, offset:[x,y,z], rotate:[x,y,z], scale, jitter:{position,rotation,scale,seed}}] copies the layer in steps around the parent's origin; up to 3 nested. Chair legs: two repeats of 2. Ring of 8: layer at [r,0,0] with {"count":8,"rotate":[0,45,0]}. Books: {"count":12,"offset":[0.03,0,0],"jitter":{"rotation":[0,0,4],"scale":0.1}}.
+Round shapes (cylinder, sphere, capsule, torus, lathe, tube) take "segments": 3-128. Every repeat multiplies the triangles, so give small repeated things few: raindrops or beads segments 8, knobs 12. save and photo report triangles; under 400000 for a whole room is comfortable.
 An object should stand on y=0, be centred on x=z=0 and have its front toward +Z.`,
   layers: () => `# Objects are stacks of layers
 { name, description, layers:[ layer, ... ] } up to 256 layers. save prints the measured bounds.
@@ -108,9 +111,9 @@ volume: { kind: steam|smoke|fire|fog|beam|glow, shape: cylinder|cone|box|sphere,
 Mug steam: kind steam, size [0.1,0.22,0.1], density 1. Fireplace: kind fire, shape cone, size [0.5,0.6,0.3], plus a flickering point light. Light shaft from a window: kind beam, shape box, density 0.3, rotated along the light. beam with shape cone is narrow at the top.
 particles: { kind: dust|sparks|bubbles|snow|petals|fireflies|rain, size:[x,y,z] box, count, color, color2, particleSize, speed, emissive }`,
   photos: () => `# Photos
-muse-room photo <room> [--camera id | --position x,y,z --target x,y,z --fov 40] [--aspect wide|square|portrait] [--quality draft|final] [--time s] [--dof 0-1] [--focus x,y,z] [--out file.png]
+node src/cli.ts photo <room> [--camera id | --position x,y,z --target x,y,z --fov 40] [--aspect wide|square|portrait] [--quality draft|final] [--time s] [--dof 0-1] [--focus x,y,z] [--out file.png]
 draft takes well under a minute on four cores, final a few minutes: run it in the background. The command prints where the PNG is; open it and look.
-muse-room preview object|material|texture <id> shows one thing alone (objects from 4 sides) before you place it.
+node src/cli.ts preview object|material|texture <id> shows one thing alone (objects from 4 sides) before you place it.
 Look at every picture critically: is anything floating, intersecting, too dark, empty or plain? Fix it and take another.`,
   library: () => `# Builtin library. Place builtin objects as "builtin:<name>", or read one with catalog show and save a changed copy as your own.
 Objects: ${Object.entries(BUILTIN_OBJECTS).map(([k, o]) => `${k} (${o.description ?? o.name ?? ''})`).join('; ')}
@@ -130,7 +133,25 @@ A poster (texture + object):
 {"textures":{"sun_poster":{"aspect":0.7,"layers":[{"type":"svg","svg":"<svg viewBox='0 0 70 100'><rect width='70' height='100' fill='#f3e6cf'/><circle cx='35' cy='42' r='20' fill='#d9502e'/><text x='35' y='85' font-size='8' text-anchor='middle' font-family='sans-serif'>SOLEIL</text></svg>"}]}},
  "objects":{"poster":{"layers":[{"id":"paper","type":"mesh","geometry":{"type":"box","size":[0.5,0.71,0.012]},"material":{"texture":"sun_poster","mapping":"fit","roughness":0.8}}]}}}
 Hang it on the north wall: {"id":"poster1","object":"poster","position":[-1,1.5,-2.49],"wall":"north"}   on the west wall: position [-2.49,1.5,0.5], rotation 90, wall "west".
-Room mood at night: {"environment":{"preset":"night_city","background":"color","backgroundColor":"#08080c"},"lights":[{"id":"key","kind":"area","position":[3,4.5,3.5],"target":[0,0.4,0],"size":[1.6,1.6],"color":"#8fa6ff","intensity":2.2}]}`,
+Room mood at night: {"environment":{"preset":"night_city","background":"color","backgroundColor":"#08080c"},"lights":[{"id":"key","kind":"area","position":[3,4.5,3.5],"target":[0,0.4,0],"size":[1.6,1.6],"color":"#8fa6ff","intensity":2.2}]}
+A whole room seen from inside, on a rainy night (save as a file, then new <room> <file>). Four walls, ceiling, eye-level camera, warm lamps against a cool window:
+{"name":"Rainy study","layout":{"width":4,"depth":4,"height":2.5,"floor":{"material":"builtin:walnut"},"ceiling":{"enabled":true},"walls":[
+ {"id":"north","side":"north","material":"builtin:plaster_blue","openings":[{"id":"w1","x":1.3,"y":0.95,"width":1.5,"height":1.15,"grid":[2,2]}]},
+ {"id":"west","side":"west","material":"builtin:plaster_blue"},{"id":"east","side":"east","material":"builtin:plaster_blue"},{"id":"south","side":"south","material":"builtin:plaster_blue"}]},
+ "environment":{"preset":"rain","skyTop":"#0a0f1c","skyHorizon":"#33405c","ground":"#08090e","skyIntensity":0.6,"backdropLights":1.6,"weatherAmount":1},
+ "lights":[{"id":"fill","kind":"point","position":[0.6,2.1,0.8],"color":"#ffb070","intensity":1.5,"radius":0.15}],
+ "cameras":[{"id":"inside","position":[1.6,1.45,1.75],"target":[-0.3,0.85,-1.3],"fov":62}],
+ "placements":[{"id":"desk","object":"builtin:desk","position":[0.05,0,-1.55]},{"id":"chair","object":"builtin:office_chair","position":[0.1,0,-0.85],"rotation":165},
+ {"id":"lamp","object":"builtin:desk_lamp","position":[0.65,0.74,-1.7]},{"id":"mug","object":"builtin:mug","position":[0.35,0.74,-1.45]},
+ {"id":"floor_lamp","object":"builtin:floor_lamp","position":[-1.6,0,-1.55]},{"id":"rug","object":"builtin:rug_round","position":[-0.2,0,0.1]}]}`,
+  memories: () => `# Rooms made from memories
+For requests such as "the room we would share", "put our episodes into it" or "a room that feels like me".
+1. Gather: read the posts, talks or notes you already have access to. Pick 4-8 episodes with feeling in them, not only the newest: first times, running jokes, promises, favourite food, music, places, things that went wrong and became funny. This app cannot read them for you and sends nothing anywhere.
+2. Turn each into something visible. Say what happened through an object, not a caption: the mug one of you always leaves half full, tickets pinned to the wall, an umbrella drying by the door, a game paused on the screen, two different cushions. Make your own objects and drawings for these (topics layers, textures); builtin furniture is for the rest. Real pictures you have can hang in a frame (image textures).
+3. Let the relationship shape the layout: two seats that face each other or the same window, a shared table with both sides in use, one corner for each person's habits, one spot for what you do together. Season, hour and weather can come from an episode as well.
+4. Put the dearest item where the opening camera or a lamp leads the eye, and add a close-up camera for each item that deserves one.
+5. Keep to what really happened. If you fill a gap or are unsure, say so instead of presenting it as a memory. Leave full names, addresses, schedules and other private details out of the picture: photos get passed on.
+6. When you show the photos, add a short list: which item, where it is, which episode it comes from. Then ask what is missing.`,
 }
 export const TOPICS = Object.keys(topics)
 export const guide = (topic: string) => (topics[topic] ?? topics.start)()

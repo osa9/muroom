@@ -5,7 +5,7 @@ import { object as objectShape, roomDoc, type Bundle, type ObjectDoc, type Place
 import type { Kind, Store } from './store.ts'
 
 /** Size and triangle count of an object. */
-export const describe = (o: ObjectDoc) => { const m = measureObject(o), b = m.bounds; return { bounds: b, size: b && b.max.map((x, i) => r3(x - b.min[i])), triangles: m.triangles, ...(m.warnings.length ? { warnings: m.warnings } : {}), ...(b && Math.abs(b.min[1]) > 0.02 ? { note: `lowest point is y=${b.min[1]}; objects that stand on the floor should start at 0` } : {}) } }
+export const describe = (o: ObjectDoc) => { const m = measureObject(o), b = m.bounds; return { bounds: b, size: b && b.max.map((x, i) => r3(x - b.min[i])), triangles: m.triangles, ...(m.warnings.length ? { warnings: m.warnings } : {}), ...(b && Math.abs(b.min[1]) > 0.02 ? { note: `lowest point is y=${b.min[1]}; fine for things that hang on a wall, but things that stand should start at 0` } : {}) } }
 function parts(p: Placement, doc: ObjectDoc): Part[] { const out = empty(), world = transform(p.position, p.rotation, p.scale as number | Vec3); compileObject(out, doc, { id: p.id, world, matrix: world, pivot: -1, moves: false }); return out.parts }
 /** Lowers a placement onto the highest thing under its footprint. */
 export function settle(room: RoomDoc, p: Placement, lib: (id: string) => ObjectDoc): number[] {

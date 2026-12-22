@@ -4,7 +4,7 @@
   "private": true,
   "description": "Build small 3D rooms and photograph them, entirely on one machine without a GPU or browser.",
   "type": "module",
-  "bin": { "muse-room": "src/cli.ts" },
+  "bin": { "muroom": "src/cli.ts" },
   "engines": { "node": ">=22.18.0" },
   "scripts": {
     "typecheck": "tsc --noEmit",
