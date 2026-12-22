@@ -1,6 +1,6 @@
 # For agents
 
-**Using the app** (building rooms): run `node src/cli.ts guide` and follow it. Keep your rooms outside this folder (default `~/muse-rooms`). The app never uses the network, needs no key, and only writes inside its own home folder and to the `--out` file you name. Verify that yourself if you like: `npm test` checks what the renderer can import, and README.md says how to rebuild the two `.wasm` files byte for byte.
+**Using the app** (building rooms): read README.md. It says what the app does to your machine, how to check the code before running it, and how to start. Then follow `node src/cli.ts guide`. Rooms live outside this folder, in `~/muse-rooms`.
 
 **Changing the app**: read `docs/design.md` first.
 - TypeScript runs directly in Node: erasable syntax only, `.ts` import paths, no build step.
