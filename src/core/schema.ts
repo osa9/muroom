@@ -215,7 +215,7 @@ export const render = z.strictObject({
   exposure: num(0.01, 20).default(1), toneMapping: z.enum(['agx', 'aces', 'neutral', 'linear']).default('agx'),
   contrast: num(0, 3).default(1.08), saturation: num(0, 3).default(1.12), temperature: num(-1, 1).default(0), tint: num(-1, 1).default(0),
   bloom: num(0, 3).default(0.22), bloomRadius: num(0, 1).default(0.6), bloomThreshold: num(0, 20).default(1.1),
-  vignette: num(0, 1).default(0.18), grain: num(0, 1).default(0.05), dof: num(0, 1).default(0), focus: vec3.nullable().default(null),
+  vignette: num(0, 1).default(0.18), grain: num(0, 1).default(0.05), softFocus: num(0, 1).default(0), whiteEdges: num(0, 1).default(0), dof: num(0, 1).default(0), focus: vec3.nullable().default(null),
   ambient: num(0, 20).default(0.04), ambientColor: color.default('#aab4ff'), giBounces: z.int().min(0).max(6).default(3), giIntensity: num(0, 5).default(1), reflections: num(0, 3).default(1),
 })
 export const cameraView = z.strictObject({ id: layerId, name: label.optional(), position: vec3, target: vec3.default([0, 1, 0]), fov: num(5, 120).default(32), dof: num(0, 1).optional() })

@@ -23,6 +23,12 @@ pub fn bloom(main: &Pic, threshold: f32, radius: f32) -> Pic {
         for y in 0..to.h { for x in 0..to.w { let (u, v) = ((x as f32 + 0.5) / to.w as f32, (y as f32 + 0.5) / to.h as f32); let mut q = ZERO; for j in -1i32..=1 { for i in -1i32..=1 { q += s.at(u + i as f32 * px, v + j as f32 * py) * ((2 - i.abs()) * (2 - j.abs())) as f32 } } to.px[y * to.w + x] += q * k } } }
     c.swap_remove(0)
 }
+/// The whole picture out of focus, for soft focus and white edges.
+pub fn soften(main: &Pic) -> Pic {
+    let mut c = vec![main.down(None)]; for _ in 1..6 { let n = c.last().unwrap().down(None); c.push(n) }
+    for i in (1..6).rev() { let (a, b) = c.split_at_mut(i); let (to, s) = (&mut a[i - 1], &b[0]); for y in 0..to.h { for x in 0..to.w { let q = s.at((x as f32 + 0.5) / to.w as f32, (y as f32 + 0.5) / to.h as f32); let p = &mut to.px[y * to.w + x]; *p = mix3(*p, q, 0.62) } } }
+    c.swap_remove(0)
+}
 fn m3(a: V3, b: V3, c: V3, v: V3) -> V3 { a * v.x + b * v.y + c * v.z }
 fn agx(c: V3) -> V3 {
     let c = m3(v3(0.6274, 0.0691, 0.0164), v3(0.3293, 0.9195, 0.0880), v3(0.0433, 0.0113, 0.8956), c); let c = m3(v3(0.856627153, 0.137318973, 0.111898213), v3(0.0951212405, 0.761241991, 0.0767994186), v3(0.0482516061, 0.101439036, 0.811302368), c);
@@ -32,10 +38,13 @@ fn agx(c: V3) -> V3 {
 }
 fn aces(c: V3) -> V3 { let c = m3(v3(0.59719, 0.07600, 0.02840), v3(0.35458, 0.90834, 0.13383), v3(0.04823, 0.01566, 0.83777), c / 0.6); let c = (c * (c + 0.0245786) - 0.000090537) / (c * (c * 0.983729 + 0.4329510) + 0.238081); m3(v3(1.60475, -0.10208, -0.00327), v3(-0.53108, 1.10813, -0.07276), v3(-0.07367, -0.00605, 1.07602), c).max(ZERO).min(ONE) }
 fn neutral(mut c: V3) -> V3 { let x = c.x.min(c.y).min(c.z); c = c - if x < 0.08 { x - 6.25 * x * x } else { 0.04 }; let p = c.top(); if p < 0.76 { return c } let d = 0.24; let q = 1. - d * d / (p + d - 0.76); c = c * (q / p); mix3(c, all(q), 1. - 1. / (0.15 * (p - q) + 1.)) }
-/// g: exposure, tone curve, contrast, saturation, temperature, tint, bloom, (radius, threshold), vignette, grain
-pub fn develop(mut c: V3, glow: &Option<Pic>, x: usize, y: usize, w: usize, h: usize, g: &[f32]) -> [u8; 4] {
+/// g: exposure, tone curve, contrast, saturation, temperature, tint, bloom, (radius, threshold), vignette, grain, soft focus, white edges
+pub fn develop(mut c: V3, glow: &Option<Pic>, soft: &Option<Pic>, x: usize, y: usize, w: usize, h: usize, g: &[f32]) -> [u8; 4] {
     let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32); if let Some(b) = glow { c += b.at(u, v) * (g[6] * 0.8) }
+    let (ex, ey) = (u * 2. - 1., v * 2. - 1.); let reach = 1.02 - g[12] * 0.72; let edge = sat(g[12] * 3.) * 0.97 * smooth(reach, reach + 0.5, (ex.powi(4) + ey.powi(4)).sqrt().sqrt() * 0.55 + (ex * ex + ey * ey).sqrt() * 0.45);
+    if let Some(b) = soft { let b = b.at(u, v); c = mix3(c, b, (g[11] * 0.6).max(sat(edge * 2.))) + b * (g[11] * 0.55) }
     let (qx, qy) = ((u - 0.5) * (w as f32 / h as f32).min(1.4), v - 0.5); c = c * (1. - g[9] * smooth(0.25, 1.05, (qx * qx + qy * qy).sqrt() * 1.35)); let (warm, tint) = (g[4], g[5]); c = c * v3((warm * 0.45 + tint * 0.12).exp2(), (-tint * 0.3).exp2(), (-warm * 0.55 + tint * 0.12).exp2()) * g[0];
     c = match g[1] as i32 { 0 => agx(c), 1 => aces(c), 2 => neutral(c), _ => c.max(ZERO).min(ONE) }; c = c.pow(1. / 2.2); let l = c.lum(); c = mix3(all(l), c, g[3]); c = mix3(c, c * c * (all(3.) - c * 2.), clamp((g[2] - 1.) * 1.6, -1., 1.)); if g[2] > 1.6 { c = ((c - 0.5) * (g[2] - 0.6) + 0.5).max(ZERO).min(ONE) }
+    c = mix3(c, ONE, sat(g[11] * 0.1 + edge));
     let mut r = Rng::new(x as u32, y as u32, 5); c += (r.next() - 0.5) * (g[10] * 0.12 * (1. - l * 0.7) + 1. / 255.); let b = |x: f32| (sat(x) * 255. + 0.5) as u8; [b(c.x), b(c.y), b(c.z), 255]
 }

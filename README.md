@@ -26,6 +26,6 @@ node src/cli.ts help     # コマンド一覧
 
 Node.js 22.18以上が必要です。
 
-ビルド済みのファイルは `src/render/*.wasm` の2つだけです。ソースは `engine/` と `svg/` にあり、それぞれの `build.sh` で同じものを作れます。
+ビルド済みのファイルは `src/render/*.wasm` の2つだけです。ソースは `engine/` と `svg/`、作り方はそれぞれの `build.sh` にあります。
 
 開発については [AGENTS.md](AGENTS.md)、同梱コードのライセンスは [THIRD_PARTY.txt](THIRD_PARTY.txt) にあります。

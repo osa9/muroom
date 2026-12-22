@@ -7,6 +7,8 @@ import type { Bundle } from '../core/schema.ts'
 import { png } from './png.ts'
 import type { Shot } from './scene.ts'
 
+/** `passes` is the most any pixel gets; `clean` is the visible noise at which it may stop earlier. */
+export const QUALITY = { draft: { scale: 1, passes: 12, clean: 0.025, limit: 40, texture: 1024 }, normal: { scale: 1.5, passes: 24, clean: 0.016, limit: 150, texture: 1024 }, final: { scale: 1.8, passes: 48, clean: 0.012, limit: 300, texture: 2048 } }
 export type PhotoFacts = { width: number; height: number; triangles: number; passes: number; noise: number; warnings: string[]; seconds: Record<string, number>; threads: number; meanBrightness: number; blownOut: number; peakMB: number }
 /** The renderer has to fit beside other things on a small machine: compile gently, and hand freed memory back at once. */
 const LEAN = ['--max-semi-space-size=1', '--optimize-for-size', '--single-threaded-gc', '--wasm-num-compilation-tasks=1']

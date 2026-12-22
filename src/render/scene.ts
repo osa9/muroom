@@ -7,7 +7,7 @@ import { bounds } from '../core/geometry.ts'
 import { resolveEnvironment, resolveMaterial, resolveTexture } from '../core/library.ts'
 import { pose, REST, type Look } from './pose.ts'
 
-export type Shot = { position: Vec3; target: Vec3; fov: number; width: number; height: number; time: number; dof?: number; focus?: Vec3 | null; maxTexture: number; now?: number }
+export type Shot = { position: Vec3; target: Vec3; fov: number; width: number; height: number; time: number; dof?: number; soft?: number; edges?: number; focus?: Vec3 | null; maxTexture: number; now?: number }
 export type Raster = (layer: TextureLayer, width: number, height: number) => Uint8Array | null
 export const SLOTS = ['params', 'position', 'normal', 'uv', 'index', 'triangle', 'material', 'lamp', 'portal', 'texture', 'layer', 'picture', 'pixels', 'volume', 'particle', 'ids', 'lift'] as const
 export type SceneData = { arrays: (Float32Array | Uint32Array)[]; triangles: number; warnings: string[] }
@@ -110,7 +110,7 @@ export function buildScene(b: Pick<Bundle, 'room' | 'objects' | 'materials' | 't
   const g = new Float32Array(96), put = (i: number, ...x: number[]) => g.set(x, i), az = env.sunAzimuth * Math.PI / 180, el = env.sunElevation * Math.PI / 180, sun = [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)], f = shot.focus ?? r.focus ?? shot.target, focus = Math.max(0.05, cam.distanceTo(new Vector3(...f)))
   put(0, shot.width, shot.height, ...cam.toArray(), ...right.toArray(), ...up.toArray(), ...fwd.toArray(), tan, (shot.dof ?? r.dof) * focus * 0.022, focus); put(17, ...linear(env.sunColor, env.sunIntensity), env.sunSoftness * 0.035, env.bounce, r.giBounces + 1, ...linear(r.ambientColor, r.ambient), r.giIntensity, r.reflections, env.background === 'environment' ? 0 : 1, r.exposure)
   put(32, ...linear(env.skyTop), ...linear(env.skyHorizon), ...linear(env.ground), ...linear(env.glow), ...linear(env.sunColor), ...sun, ...linear(env.backdropColor), env.skyIntensity, env.glowIntensity, env.clouds, env.stars, env.moon, env.aurora, ['none', 'city', 'mountains', 'forest', 'ocean', 'hills'].indexOf(env.backdrop), env.backdropLights, env.backdropHeight, env.sunIntensity, 5)
-  put(64, ...linear(env.backgroundColor), ...linear(env.backgroundColor2 === '#000000' ? env.backgroundColor : env.backgroundColor2), shot.time); put(72, r.exposure, ['agx', 'aces', 'neutral', 'linear'].indexOf(r.toneMapping), r.contrast, r.saturation, r.temperature, r.tint, r.bloom, r.bloomRadius, r.bloomThreshold, r.vignette, r.grain)
+  put(64, ...linear(env.backgroundColor), ...linear(env.backgroundColor2 === '#000000' ? env.backgroundColor : env.backgroundColor2), shot.time); put(72, r.exposure, ['agx', 'aces', 'neutral', 'linear'].indexOf(r.toneMapping), r.contrast, r.saturation, r.temperature, r.tint, r.bloom, r.bloomRadius, r.bloomThreshold, r.vignette, r.grain, shot.soft ?? r.softFocus, shot.edges ?? r.whiteEdges)
   const F = (x: number[]) => Float32Array.from(x)
   return { arrays: [g, P, N, U, I, M, F(mats.flat()), F(lamps), F(portals), F(texList), F(layers), F(pictures), new Uint32Array(pix.buffer), F(volumes), F(systems), F(ids), L], triangles: ni / 3, warnings }
 }

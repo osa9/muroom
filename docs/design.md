@@ -16,7 +16,7 @@ cli.ts ── store.ts      JSON files: rooms/<id>/room.json, library/<kind>/<id
 
 **Light.** Path tracing over a 4-wide BVH. Lamps, glowing surfaces, windows and the sun are sampled directly; indirect light inside the room comes from an irradiance cache that fills while tracing. A denoiser works on light with surface colour divided out, so textures stay sharp. Bloom and tone mapping follow the formulas of the Muse Room site, so a room looks the same in both.
 
-**Time.** Every pixel gets eight rays; after that, areas that are already clean rest and the others go on, up to the number of passes or the time limit. `tests/bench.ts` compares speed and error with a long exposure. The result line reports passes, remaining noise and memory.
+**Time.** Every pixel gets eight rays; after that, areas whose noise would no longer show in the picture rest and the others go on, up to the number of passes or the time limit. `QUALITY` in `src/render/photo.ts` holds the three levels. In hard rooms most areas use every pass, so the level decides the time; easy rooms end early. `tests/bench.ts` compares speed and error with a long exposure. The result line reports passes, remaining noise and memory.
 
 **WASM instead of native code.** The module can touch only the memory it is given, the same file runs on every CPU with 128-bit SIMD, and nothing is compiled on install. A native build could use wider SIMD; it is not worth the trust it costs unless photos prove too slow.
 

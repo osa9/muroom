@@ -16,7 +16,7 @@ struct State {
     albedo: Vec<[u16; 4]>, facing: Vec<[i16; 4]>,
     /// Rays each pixel has had, and whether it is clean enough to leave alone.
     count: Vec<u16>, rest: Vec<bool>,
-    temp: Vec<(V3, V3)>, var: Vec<f32>, pic: Option<Pic>, glow: Option<Pic>, out: Vec<[u8; 4]>,
+    temp: Vec<(V3, V3)>, var: Vec<f32>, pic: Option<Pic>, glow: Option<Pic>, soft: Option<Pic>, out: Vec<[u8; 4]>,
 }
 static mut STATE: Option<State> = None;
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -49,7 +49,7 @@ fn own_floats(v: Vec<u32>) -> Vec<f32> { let mut v = std::mem::ManuallyDrop::new
         2 => { s.scene.as_mut().unwrap().strip(); s.temp = vec![(ZERO, ZERO); n]; s.var = vec![0.; n]; s.rest = vec![] }
         3 => for (i, t) in s.temp.iter().enumerate() { s.diffuse[i] = t.0; s.gloss[i] = t.1 }
         4 => { for (i, t) in s.temp.iter().enumerate() { s.diffuse[i] = t.0; s.gloss[i] = t.1 } s.temp = vec![]; let c = s.scene.as_ref().unwrap(); s.pic = Some(Pic::new(c.w, c.h)) }
-        5 => { s.diffuse = vec![]; s.gloss = vec![]; let g = &s.params[72..]; s.glow = if g[6] > 0. { Some(bloom(s.pic.as_ref().unwrap(), g[8] / g[0], g[7])) } else { None }; s.out = vec![[0; 4]; n] }
+        5 => { s.diffuse = vec![]; s.gloss = vec![]; let g = &s.params[72..]; s.glow = if g[6] > 0. { Some(bloom(s.pic.as_ref().unwrap(), g[8] / g[0], g[7])) } else { None }; s.soft = if g[11] > 0. || g[12] > 0. { Some(soften(s.pic.as_ref().unwrap())) } else { None }; s.out = vec![[0; 4]; n] }
         _ => {}
     }
     s.n = if job == 0 { s.plan.iter().map(|t| t.size).sum() } else { h }; NEXT.store(0, SeqCst); s.n
@@ -58,8 +58,8 @@ fn own_floats(v: Vec<u32>) -> Vec<f32> { let mut v = std::mem::ManuallyDrop::new
 /// Average relative noise left in the picture, and the share of it still being worked on.
 #[no_mangle] pub extern "C" fn noise() -> f32 { let s = state(); let mut t = 0.; for i in 0..s.second.len() { t += spread(s, i).sqrt() } t / s.second.len().max(1) as f32 }
 #[no_mangle] pub extern "C" fn busy() -> f32 { let s = state(); s.rest.iter().filter(|r| !**r).count() as f32 / s.rest.len().max(1) as f32 }
-/// Squared relative error of a pixel's average.
-fn spread(s: &State, i: usize) -> f32 { let k = s.count[i].max(1) as f32; let m = (s.diffuse[i] + s.gloss[i]).lum() / k; (s.second[i] / k - m * m).max(0.) / (k - 1.).max(1.) / ((m + 0.05) * (m + 0.05)) }
+/// Squared error of a pixel's average as it shows in the picture (0-1): the variance times the squared slope of a simple tone curve.
+fn spread(s: &State, i: usize) -> f32 { let k = s.count[i].max(1) as f32; let m = (s.diffuse[i] + s.gloss[i]).lum() / k; let e = s.params[72]; let q = 1. / (1. + m * e); let d = e * q * q * (m * e * q + 0.01).powf(-0.545) / 2.2; (s.second[i] / k - m * m).max(0.) / (k - 1.).max(1.) * d * d }
 /// A pixel may rest when its surroundings are clean too: a few lucky rays do not prove much.
 fn settle(s: &mut State, y: usize) {
     let (w, h) = { let c = s.scene.as_ref().unwrap(); (c.w, c.h) }; let (a, b) = (y.saturating_sub(3), (y + 4).min(h)); let col = |x: usize| { let mut t = 0.; for j in a..b { t += spread(s, j * w + x) } t };
@@ -68,7 +68,7 @@ fn settle(s: &mut State, y: usize) {
     s.rest[y * w..(y + 1) * w].copy_from_slice(&row)
 }
 #[no_mangle] pub extern "C" fn work() -> usize {
-    let mut done = 0; loop { let s = state(); let i = NEXT.fetch_add(1, Relaxed); if i >= s.n { return done } done += 1; match s.job { 0 => paint(s, i), 1 => trace(s, i), 2 => prepare(s, i), 3 => clean(s, i), 4 => combine(s, i), 6 => settle(s, i), _ => { let p = s.pic.as_ref().unwrap(); for x in 0..p.w { s.out[(p.h - 1 - i) * p.w + x] = develop(p.px[i * p.w + x], &s.glow, x, i, p.w, p.h, &s.params[72..]) } } } }
+    let mut done = 0; loop { let s = state(); let i = NEXT.fetch_add(1, Relaxed); if i >= s.n { return done } done += 1; match s.job { 0 => paint(s, i), 1 => trace(s, i), 2 => prepare(s, i), 3 => clean(s, i), 4 => combine(s, i), 6 => settle(s, i), _ => { let p = s.pic.as_ref().unwrap(); for x in 0..p.w { s.out[(p.h - 1 - i) * p.w + x] = develop(p.px[i * p.w + x], &s.glow, &s.soft, x, i, p.w, p.h, &s.params[72..]) } } } }
 }
 fn paint(s: &mut State, mut i: usize) {
     let mut k = 0; while i >= s.plan[k].size { i -= s.plan[k].size; k += 1 } let t = &s.plan[k]; let raw = unsafe { std::slice::from_raw_parts(s.input[12].as_ptr() as *const u8, s.input[12].len() * 4) };

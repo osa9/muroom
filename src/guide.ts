@@ -14,7 +14,7 @@ A new room is 5 x 5 m, 2.6 m high, with two walls: "north" (at the back right of
 Rooms made without thinking come out alike: the same cosy bedroom at night, seen from the same corner. Decide on purpose what kind of place it is, whose, its shape and size, the hour and weather, 3-5 colours, one main material and the view. "ideas" throws dice for all of these; take what helps, but what the room is about comes first.
 Then: walls, floor and windows; big furniture; many small things (a lived-in room has 30-80 placements). Builtin pieces are a start: recolour them per placement ("materials":{"layer id":...}, layer ids via catalog show), copy and change them, and make your own for what matters.
 place with "drop":true lets things land on whatever is below, so you need not compute heights.
-photo (draft), open the PNG and look at it, fix, repeat. Finish with --quality final.
+photo (draft), open the PNG and look at it, fix, repeat. Finish with --quality normal, or final for a picture to keep.
 
 Real sizes help: desk 0.72 high, chair seat 0.44, sofa seat 0.4, table 0.4 (low) / 0.72, door 2.0 x 0.8, shelf depth 0.3, mug 0.095 high, book 0.21 x 0.15 x 0.02, TV 55" 1.23 x 0.71.
 What makes a picture good: a clear main light, bright and dark areas, something that catches the eye first, bevelled edges, two or three materials per object, slightly irregular rotation of small items, nothing floating.
@@ -42,6 +42,7 @@ A plain list replaces the whole list.`,
 cameras:[{ id, name, position:[x,y,z], target:[x,y,z], fov, dof }]  The first one is the opening view; photo --camera <id> uses it. Up to 12.
 Dollhouse view: position about [7.6,6.6,7.6], target [0,0.9,0], fov 25-35. A small fov further away looks more like a miniature. Eye level inside: position y 1.2-1.6, fov 55-75; add a ceiling and more walls if this shows open sides. Detail shot: 0.6-1.5 m from the subject, fov 25-40, dof 0.3-0.8.
 view:{ autoRotate, minDistance, maxDistance, minPolar, maxPolar } only matters if the room is published later.
+render.softFocus (0-1) makes photos hazy and glowing; 0.3-0.7 is gentle. render.whiteEdges (0-1) blurs and fades them to white from the edges inwards, like an old memory: 0.2-0.4 frames the room, 0.6 and more covers much of it. Both are off at 0.
 render.dof (0-1) blurs photos outside render.focus (a point) or the camera target.`,
   lighting: () => `# Light
 Light is path traced, with soft shadows and coloured bounce. Every glowing material is a real light source.
@@ -55,7 +56,7 @@ environment:{ preset: ${ENVIRONMENTS.join(' | ')},
   background: "environment" | "color", backgroundColor, backgroundColor2 (edge of a soft gradient), bounce (strength of sky light indoors) }
 Every field overrides the preset. Rain at night: the "rain" preset is a grey day, so darken it: {"preset":"rain","skyTop":"#0a0f1c","skyHorizon":"#33405c","ground":"#08090e","skyIntensity":0.6,"backdropLights":1.6,"weatherAmount":1}. Falling rain is thin and faint; drops on the pane (tiny repeated spheres of builtin:glass) and a wet-looking dark floor say "rain" more clearly.
 Windows always look out at the environment even when background is "color". For sun through a window, the sun must be on that wall's side: north window -> sunAzimuth about 330-30, west window -> 250-310.
-render:{ exposure, toneMapping: agx|aces|neutral|linear, contrast, saturation, temperature -1..1, tint, bloom, bloomRadius, bloomThreshold, vignette, grain, dof, focus:[x,y,z], ambient (flat fill light), ambientColor, giBounces 0-6, giIntensity, reflections }
+render:{ exposure, toneMapping: agx|aces|neutral|linear, contrast, saturation, temperature -1..1, tint, bloom, bloomRadius, bloomThreshold, vignette, grain, softFocus, whiteEdges, dof, focus:[x,y,z], ambient (flat fill light), ambientColor, giBounces 0-6, giIntensity, reflections }
 photo reports meanBrightness: 0.12-0.25 suits night scenes, 0.35-0.55 day scenes.`,
   materials: () => `# Materials
 Use a name ("builtin:oak", or your own id) or write one inline: {"base":"builtin:fabric","color":"#7a2f3a"}. base copies another material and changes only what you list.
@@ -110,8 +111,8 @@ volume: { kind: steam|smoke|fire|fog|beam|glow, shape: cylinder|cone|box|sphere,
 Mug steam: kind steam, size [0.1,0.22,0.1], density 1. Fireplace: kind fire, shape cone, size [0.5,0.6,0.3], plus a flickering point light. Light shaft from a window: kind beam, shape box, density 0.3, rotated along the light. beam with shape cone is narrow at the top.
 particles: { kind: dust|sparks|bubbles|snow|petals|fireflies|rain, size:[x,y,z] box, count, color, color2, particleSize, speed, emissive }`,
   photos: () => `# Photos
-node src/cli.ts photo <room> [--camera id | --position x,y,z --target x,y,z --fov 40] [--aspect wide|square|portrait] [--quality draft|final] [--time s] [--dof 0-1] [--focus x,y,z] [--out file.png]
-draft is quick, for checking; final can take minutes on a slow machine, so run it in the background. The command prints where the PNG is; open it and look.
+node src/cli.ts photo <room> [--camera id | --position x,y,z --target x,y,z --fov 40] [--aspect wide|square|portrait] [--quality draft|normal|final] [--time s] [--dof 0-1] [--focus x,y,z] [--soft 0-1] [--white-edges 0-1] [--out file.png]
+draft (800x500) is quick, for checking; normal (1200x750) is good enough for most finished photos; final (1440x900) is the cleanest and takes two to three times as long as normal, minutes on a slow machine, so run it in the background. Quiet, evenly lit rooms finish sooner by themselves. --soft and --white-edges add a hazy white look and cost no time. The command prints where the PNG is; open it and look.
 node src/cli.ts preview object|material|texture <id> shows one thing alone (objects from 4 sides) before you place it.
 Look at every picture critically: is anything floating, intersecting, too dark, empty or plain? Fix it and take another.`,
   library: () => `# Builtin library. Place builtin objects as "builtin:<name>", or read one with catalog show and save a changed copy as your own.
