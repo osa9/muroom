@@ -11,15 +11,13 @@ Run commands in the muroom folder as: node src/cli.ts <command>. Longer document
 Units are metres and degrees. +X is right/east, +Y is up, +Z comes toward the viewer (south). The floor's middle is [0,0,0] and its surface is y=0.
 A new room is 5 x 5 m, 2.6 m high, with two walls: "north" (at the back right of the default view, z = -depth/2) and "west" (back left, x = -width/2). The default camera looks from the south-east, above, like a dollhouse. Everything is editable.
 
-Order that works well:
-1. Decide a concept: mood, palette of 3-5 colours, light. Choose environment and 2-4 light sources before details.
-2. new, then edit for size, wall/floor materials, windows.
-3. Place builtin objects, or make your own with save. Big furniture first, then medium, then many small things: a room looks lived-in at 30-80 placements.
-4. place with "drop":true lets things land on whatever is below, so you need not compute heights.
-5. photo (draft), open the PNG and look at it, fix, repeat. Finish with --quality final.
+Rooms made without thinking come out alike: the same cosy bedroom at night, seen from the same corner. Decide on purpose what kind of place it is, whose, its shape and size, the hour and weather, 3-5 colours, one main material and the view. "ideas" throws dice for all of these; take what helps, but what the room is about comes first.
+Then: walls, floor and windows; big furniture; many small things (a lived-in room has 30-80 placements). Builtin pieces are a start: recolour them per placement ("materials":{"layer id":...}, layer ids via catalog show), copy and change them, and make your own for what matters.
+place with "drop":true lets things land on whatever is below, so you need not compute heights.
+photo (draft), open the PNG and look at it, fix, repeat. Finish with --quality final.
 
 Real sizes help: desk 0.72 high, chair seat 0.44, sofa seat 0.4, table 0.4 (low) / 0.72, door 2.0 x 0.8, shelf depth 0.3, mug 0.095 high, book 0.21 x 0.15 x 0.02, TV 55" 1.23 x 0.71.
-What makes a picture good: warm lamps against cool ambient light; strips of light hidden behind furniture; at least one bright and one dark area; bevelled edges; two or three materials per object; slightly irregular rotation of small items (jitter); nothing floating.
+What makes a picture good: a clear main light, bright and dark areas, something that catches the eye first, bevelled edges, two or three materials per object, slightly irregular rotation of small items, nothing floating.
 Other topics: room, camera, lighting, materials, textures, geometry, layers, animation, volumes, examples, library, photos, memories (rooms about real people and shared episodes).`,
   room: () => `# Room document (node src/cli.ts new <room> <file>, node src/cli.ts edit <room> <file>)
 { name, description, visibility (only matters if the room is published later),
@@ -50,7 +48,7 @@ Light is path traced, with soft shadows and coloured bounce. Every glowing mater
 Lights, in room.lights or as object layers: { id, kind:"point|spot|area", color:"#ffb56b" or "2700K", intensity, radius (softness of shadow), angle & penumbra (spot), size:[w,h] (area), position, rotation or target (room lights only) }
 Unrotated spot and area lights shine straight down.
 Useful intensities: bedside bulb 1-3, room pendant 5-12, spot 10-40, area light 1 x 1 m: 2-8 (area intensity is brightness per surface, so size matters). Glowing material emissiveIntensity: paper lamp 1-3, screen 1.5-4, LED strip 10-40. Keep a LED strip 4-10 cm away from the wall it washes, and hide it behind an edge.
-Dollhouse key light: a large area light high at the south-east, e.g. position [3,4.5,3.5], target [0,0.5,0], size [1.6,1.6], intensity 3, cool "#9fb4ff" at night or "#fff4e6" by day.
+The open sides of a dollhouse room are often too dark: a large area light high at the south-east helps, e.g. position [3,4.5,3.5], target [0,0.5,0], size [1.6,1.6], intensity 1-4, in a colour that suits the hour. By day the sky and sun may be enough without any lamp.
 environment:{ preset: ${ENVIRONMENTS.join(' | ')},
   sunAzimuth (0 north .. 90 east .. 180 south .. 270 west), sunElevation, sunColor, sunIntensity (0-8), sunSoftness, skyTop, skyHorizon, ground, skyIntensity, glow, glowIntensity, clouds 0-1, stars 0-1, moon 0-1, aurora 0-1,
   backdrop: none|city|mountains|forest|ocean|hills, backdropColor, backdropLights (city windows), backdropHeight 0-1, weather: none|rain|snow|petals|fireflies, weatherAmount 0-1,
@@ -88,6 +86,7 @@ blob {shapes:[{shape: sphere|ellipsoid|box|capsule|cylinder|torus|cone, position
 modifiers:[{type:"bend",angle,axis}, {type:"twist",angle}, {type:"taper",top}, {type:"noise",amount,scale}] work along Y.
 repeat:[{count, offset:[x,y,z], rotate:[x,y,z], scale, jitter:{position,rotation,scale,seed}}] copies the layer in steps around the parent's origin; up to 3 nested. Chair legs: two repeats of 2. Ring of 8: layer at [r,0,0] with {"count":8,"rotate":[0,45,0]}. Books: {"count":12,"offset":[0.03,0,0],"jitter":{"rotation":[0,0,4],"scale":0.1}}.
 Round shapes (cylinder, sphere, capsule, torus, lathe, tube) take "segments": 3-128. Every repeat multiplies the triangles, so give small repeated things few: raindrops or beads segments 8, knobs 12. save and photo report triangles; under 400000 for a whole room is comfortable.
+Cloth that lies over something is not a cushion: use mesh with rows of points that fall and spread, as in catalog show object builtin:kotatsu.
 An object should stand on y=0, be centred on x=z=0 and have its front toward +Z.`,
   layers: () => `# Objects are stacks of layers
 { name, description, layers:[ layer, ... ] } up to 256 layers. save prints the measured bounds.
@@ -112,7 +111,7 @@ Mug steam: kind steam, size [0.1,0.22,0.1], density 1. Fireplace: kind fire, sha
 particles: { kind: dust|sparks|bubbles|snow|petals|fireflies|rain, size:[x,y,z] box, count, color, color2, particleSize, speed, emissive }`,
   photos: () => `# Photos
 node src/cli.ts photo <room> [--camera id | --position x,y,z --target x,y,z --fov 40] [--aspect wide|square|portrait] [--quality draft|final] [--time s] [--dof 0-1] [--focus x,y,z] [--out file.png]
-draft takes well under a minute on four cores, final a few minutes: run it in the background. The command prints where the PNG is; open it and look.
+draft is quick, for checking; final can take minutes on a slow machine, so run it in the background. The command prints where the PNG is; open it and look.
 node src/cli.ts preview object|material|texture <id> shows one thing alone (objects from 4 sides) before you place it.
 Look at every picture critically: is anything floating, intersecting, too dark, empty or plain? Fix it and take another.`,
   library: () => `# Builtin library. Place builtin objects as "builtin:<name>", or read one with catalog show and save a changed copy as your own.
@@ -133,7 +132,7 @@ A poster (texture + object):
 {"textures":{"sun_poster":{"aspect":0.7,"layers":[{"type":"svg","svg":"<svg viewBox='0 0 70 100'><rect width='70' height='100' fill='#f3e6cf'/><circle cx='35' cy='42' r='20' fill='#d9502e'/><text x='35' y='85' font-size='8' text-anchor='middle' font-family='sans-serif'>SOLEIL</text></svg>"}]}},
  "objects":{"poster":{"layers":[{"id":"paper","type":"mesh","geometry":{"type":"box","size":[0.5,0.71,0.012]},"material":{"texture":"sun_poster","mapping":"fit","roughness":0.8}}]}}}
 Hang it on the north wall: {"id":"poster1","object":"poster","position":[-1,1.5,-2.49],"wall":"north"}   on the west wall: position [-2.49,1.5,0.5], rotation 90, wall "west".
-Room mood at night: {"environment":{"preset":"night_city","background":"color","backgroundColor":"#08080c"},"lights":[{"id":"key","kind":"area","position":[3,4.5,3.5],"target":[0,0.4,0],"size":[1.6,1.6],"color":"#8fa6ff","intensity":2.2}]}
+Moods: morning {"environment":{"preset":"morning","sunAzimuth":335,"sunElevation":16,"background":"color","backgroundColor":"#e9e4d8"}}   grey and quiet {"environment":{"preset":"overcast"},"render":{"saturation":0.85}}   low sun {"environment":{"preset":"sunset","sunAzimuth":285,"sunElevation":9}}   one lamp in the dark {"environment":{"preset":"night","skyIntensity":0.3},"render":{"ambient":0}}
 A whole room seen from inside, on a rainy night (save as a file, then new <room> <file>). Four walls, ceiling, eye-level camera, warm lamps against a cool window:
 {"name":"Rainy study","layout":{"width":4,"depth":4,"height":2.5,"floor":{"material":"builtin:walnut"},"ceiling":{"enabled":true},"walls":[
  {"id":"north","side":"north","material":"builtin:plaster_blue","openings":[{"id":"w1","x":1.3,"y":0.95,"width":1.5,"height":1.15,"grid":[2,2]}]},

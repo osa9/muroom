@@ -20,18 +20,23 @@ impl Scene {
     pub fn sunlight(&self, p: V3, n: V3, r: &mut Rng) -> V3 {
         if self.sun.lum() <= 0. { return ZERO } let j = v3(r.next(), r.next(), r.next()) - 0.5; let l = (self.sun_dir + j * self.sun_soft).unit(); let c = n.dot(l); if c > 0. && !self.blocked(p, l, 1e4) { self.sun * c } else { ZERO }
     }
-    /// Light straight from its sources, without the sun.
-    pub fn direct(&self, p: V3, n: V3, r: &mut Rng, tries: usize) -> Arriving {
-        let mut out = Arriving::default();
+    /// Light straight from its sources, without the sun. With `one`, a single source is checked for shadow
+    /// instead of one of each sort: enough where many paths come together.
+    pub fn direct(&self, p: V3, n: V3, r: &mut Rng, tries: usize, one: bool) -> Arriving {
+        // What each sort of source would add if nothing were in the way: light, direction, distance.
+        let mut out = Arriving::default(); let mut way = [(ZERO, ZERO, 0f32); 3]; let mut size = 0.;
         if !self.lamps.is_empty() {
-            let (mut best, mut bl, mut bw, mut total, mut bd, mut br) = (ZERO, ZERO, 0f32, 0f32, 0f32, 0f32);
-            for l in &self.lamps {
-                let q = if l.kind == 2 { l.p + l.right * ((r.next() - 0.5) * l.w) + l.fwd * ((r.next() - 0.5) * l.h) } else { let z = r.next() * 2. - 1.; let a = r.next() * 2. * PI; let k = (1. - z * z).sqrt(); l.p + v3(a.cos() * k, z, a.sin() * k) * l.radius };
-                let d = q - p; let d2 = d.dot(d).max(1e-4); let dist = d2.sqrt(); let d = d / dist; let c = n.dot(d); if c <= 0. { continue }
-                let cl = -d.dot(l.down); let f = match l.kind { 2 => cl.max(0.) * l.w * l.h, 1 => smooth(l.outer, l.inner, cl), _ => 1. };
-                let w = l.color * (f * c / d2.max(4e-4)); let k = w.lum(); if k <= 0. { continue } total += k; if r.next() * total < k { best = w; bl = d; bw = k; bd = dist; br = if l.kind == 2 { (l.w * l.h).sqrt() / 2. } else { l.radius } / dist }
+            // Judged by its middle, then aimed at a random point of the one chosen.
+            let (mut best, mut bw, mut total) = (0usize, 0f32, 0f32);
+            for (i, l) in self.lamps.iter().enumerate() {
+                let d = l.p - p; let d2 = d.dot(d).max(1e-4); let k = 1. / d2.sqrt(); let half = if l.kind == 2 { (l.w + l.h) * 0.5 } else { l.radius } * k; let c = (n.dot(d) * k + half).min(1.); if c <= 0. { continue } let cl = -d.dot(l.down) * k;
+                let f = match l.kind { 2 => cl.max(0.) * l.w * l.h, 1 => smooth(l.outer, l.inner, cl + half * 0.5) + if cl + half > l.outer { 0.02 } else { 0. }, _ => 1. }; let w = l.lum * f * c / d2.max(4e-4); if w <= 0. { continue } total += w; if r.next() * total < w { best = i; bw = w }
             }
-            if bw > 0. && !self.blocked(p, bl, bd - 2e-3) { let c = best * (total / bw); out.e += c; out.lamp = Some((bl, c, br)) }
+            if bw > 0. {
+                let l = &self.lamps[best]; let q = if l.kind == 2 { l.p + l.right * ((r.next() - 0.5) * l.w) + l.fwd * ((r.next() - 0.5) * l.h) } else { let z = r.next() * 2. - 1.; let (c, s) = turn(r.next()); let k = (1. - z * z).sqrt(); l.p + v3(c * k, z, s * k) * l.radius };
+                let d = q - p; let d2 = d.dot(d).max(1e-4); let dist = d2.sqrt(); let d = d / dist; let c = n.dot(d);
+                if c > 0. { let cl = -d.dot(l.down); let f = match l.kind { 2 => cl.max(0.) * l.w * l.h, 1 => smooth(l.outer, l.inner, cl), _ => 1. }; way[0] = (l.color * (f * c / d2.max(4e-4) * total / bw), d, dist - 2e-3); size = if l.kind == 2 { (l.w * l.h).sqrt() / 2. } else { l.radius } / dist }
+            }
         }
         if !self.glows.is_empty() {
             let (mut best, mut bl, mut bw, mut total, mut bd) = (ZERO, ZERO, 0f32, 0f32, 0f32);
@@ -41,12 +46,17 @@ impl Scene {
                 let mut cl = -l.dot(ln); if m.flags & TWO_SIDED != 0 { cl = cl.abs() } let cs = n.dot(l); if cs <= 0. || cl <= 0. { continue }
                 let e = self.shine(m, g.tri, wb, wc); let pl = g.pdf * d2 / cl; let pb = cs / PI; let v = e * (cs * cl / (d2 * g.pdf) * (pl / (pl + pb))); let k = v.lum(); if k <= 0. { continue } total += k; if r.next() * total < k { best = v; bw = k; bl = l; bd = d }
             }
-            if bw > 0. && !self.blocked(p, bl, bd - 1.5e-3) { out.e += best * (total / (bw * tries as f32)) }
+            if bw > 0. { way[1] = (best * (total / (bw * tries as f32)), bl, bd - 1.5e-3) }
         }
         if !self.portals.is_empty() {
             let q = &self.portals[((r.next() * self.portals.len() as f32) as usize).min(self.portals.len() - 1)]; let l = (q.o + q.u * r.next() + q.v * r.next() - p).unit(); let c = n.dot(l);
-            if c > 0. { let pl = self.portal_pdf(p, l); if pl > 0. && !self.blocked(p, l, 1e4) { out.e += self.dome.at(l) * (self.bounce * c / pl * (pl / (pl + c / PI))) } }
+            if c > 0. { let pl = self.portal_pdf(p, l); if pl > 0. { way[2] = (self.dome.at(l) * (self.bounce * c / (pl + c / PI)), l, 1e4) } }
         }
+        if one {
+            let k = way.map(|w| w.0.lum()); let sum = k[0] + k[1] + k[2]; if sum <= 0. { return out } let x = r.next() * sum; let i = if x < k[0] { 0 } else if x < k[0] + k[1] || k[2] <= 0. { 1 } else { 2 };
+            if k[i] > 0. && !self.blocked(p, way[i].1, way[i].2) { out.e = way[i].0 * (sum / k[i]) } return out
+        }
+        for (i, w) in way.iter().enumerate() { if w.0.lum() > 0. && !self.blocked(p, w.1, w.2) { out.e += w.0; if i == 0 { out.lamp = Some((w.1, w.0, size)) } } }
         out
     }
     fn shine(&self, m: &Material, tri: u32, b: f32, c: f32) -> V3 { if m.flags & GLOW != 0 && m.tex >= 0 { let (u, v) = self.uv_at(tri, b, c); let s = self.tex[m.tex as usize].at(u, v, 1. / 32.); m.emit * s.color * s.a } else { m.emit } }
@@ -74,7 +84,7 @@ impl Scene {
             // Reading a random neighbour hides the edges between cells.
             let (t, b) = basis(s.ng); let q = s.p + (t * (r.next() - 0.5) + b * (r.next() - 0.5)) * Cache::CELL; let e = match self.cache.find(q, s.ng) { Some(j) if self.cache.count(j) >= 24 => self.cache.read(j), _ => self.cache.read(i) }; return out + cap(l.albedo.min(all(0.92)) * (1. - l.metal * 0.45) / PI * e)
         } }
-        let mut e = self.direct(p, s.n, r, 2).e + self.sunlight(p, s.n, r);
+        let mut e = self.direct(p, s.n, r, 2, true).e + self.sunlight(p, s.n, r);
         // Dark surfaces and later bounces matter less, so some paths end early and the others count for more.
         let keep = if left <= 2 { l.albedo.top().clamp(0.15, 0.95) } else { 1. }; if keep >= 1. || r.next() < keep { let (a, b) = (r.next(), r.next()); e += self.gather(p, s.n, a, b, left - 1, r, width.max(0.02)) / keep }
         if let Some(i) = own { if left + 1 >= self.bounces && e.ok() { self.cache.add(i, e, r) } }
@@ -111,11 +121,11 @@ impl Scene {
             let l = self.look(&s, far * self.pixel, true); let p = s.p + s.ng * (6e-4 + s.lift); let nv = clamp(-d.dot(l.n), 0.02, 1.);
             if m.flags & GLASS != 0 {
                 // Clear glass reflects and hardly dims what is behind; frosted glass also shows its own colour.
-                let body = smooth(0.15, 0.6, l.rough).max(smooth(0.15, 0.5, m.opacity) * 0.6); let (g, _) = self.gloss(&s, &l, d, p, nv, r, (x, y), k > 0.5); out.gloss += g * k; out.direct += l.emit * k; if body > 0.01 { let e = self.direct(p, l.n, r, 2).e + self.sunlight(p, l.n, r) + self.gather(p, l.n, ab.0, ab.1, 1, r, 0.02); out.gloss += l.albedo * (e * self.gi + self.fill) * (k * m.opacity * body / PI) }
+                let body = smooth(0.15, 0.6, l.rough).max(smooth(0.15, 0.5, m.opacity) * 0.6); let (g, _) = self.gloss(&s, &l, d, p, nv, r, (x, y), k > 0.5); out.gloss += g * k; out.direct += l.emit * k; if body > 0.01 { let e = self.direct(p, l.n, r, 2, false).e + self.sunlight(p, l.n, r) + self.gather(p, l.n, ab.0, ab.1, 1, r, 0.02); out.gloss += l.albedo * (e * self.gi + self.fill) * (k * m.opacity * body / PI) }
                 k *= 1. - m.opacity * mix(0.3, 1., body); o = s.p + d * 6e-4; continue
             }
             let (gloss, amb) = self.gloss(&s, &l, d, p, nv, r, (x, y), true);
-            let a = self.direct(p, l.n, r, 6); let sun = self.sunlight(p, l.n, r); let e = a.e + self.gather(p, l.n, ab.0, ab.1, self.bounces, r, far * self.pixel); let mut shiny = gloss;
+            let a = self.direct(p, l.n, r, 6, false); let sun = self.sunlight(p, l.n, r); let e = a.e + self.gather(p, l.n, ab.0, ab.1, self.bounces, r, far * self.pixel); let mut shiny = gloss;
             // Lamps are too small for reflected rays to find, so their highlights are added here.
             if let Some((dir, c, size)) = a.lamp { shiny += c * self.highlight(l.n, -d, dir, l.f0, l.rough, size.min(1.2) * 0.5); if m.coat > 0. { shiny += c * self.highlight(s.n, -d, dir, all(0.04), 0.08, size.min(1.2) * 0.5) * m.coat } }
             if sun.lum() > 0. { shiny += sun * self.highlight(l.n, -d, self.sun_dir, l.f0, l.rough, 0.03); if m.coat > 0. { shiny += sun * self.highlight(s.n, -d, self.sun_dir, all(0.04), 0.08, 0.03) * m.coat } }
@@ -133,7 +143,7 @@ impl Scene {
         if l.rough > 0.55 { amb = f } else {
             // Rare paths matter only for strong mirrors; the rest take turns.
             let keep = clamp(f.top() * 4., 0.25, 1.); if r.next() < keep {
-                let al = (l.rough * l.rough).max(1e-3); let (u, v) = (r.next(), r.next()); let (t, w) = basis(l.n); let c = ((1. - u) / (1. + (al * al - 1.) * u)).sqrt(); let sn = (1. - c * c).max(0.).sqrt(); let ph = v * 2. * PI; let h = (t * (ph.cos() * sn) + w * (ph.sin() * sn) + l.n * c).unit();
+                let al = (l.rough * l.rough).max(1e-3); let (u, v) = (r.next(), r.next()); let (t, w) = basis(l.n); let c = ((1. - u) / (1. + (al * al - 1.) * u)).sqrt(); let sn = (1. - c * c).max(0.).sqrt(); let (pc, ps) = turn(v); let h = (t * (pc * sn) + w * (ps * sn) + l.n * c).unit();
                 let mut q = d - h * (2. * d.dot(h)); if q.dot(s.ng) <= 0.02 { q = q + s.ng * (0.04 - q.dot(s.ng)) } out += self.reflection(p, q.unit(), r, xy, l.rough * l.rough) * f / keep
             }
         }
@@ -146,7 +156,7 @@ impl Scene {
     /// Average light in the room, for smoke and dust.
     pub fn average(&self, seed: u32) -> V3 {
         let mut r = Rng::new(seed, 7, 9); let n = self.tri_mat.len(); if n == 0 { return ZERO } let (mut s, mut k) = (ZERO, 0f32);
-        for _ in 0..1500 { let t = (r.next() * n as f32) as usize % n; let m = &self.mats[self.tri_mat[t] as usize]; if m.rays & LIGHT == 0 { continue } let q = |k: usize| V3::at(&self.pos, self.idx[t * 3 + k] as usize * 3); let (a, b, c) = (q(0), q(1), q(2)); let ng = (b - a).cross(c - a); let w = ng.len().min(0.05); if w < 1e-9 { continue } let ng = ng.unit(); let p = (a + b + c) / 3. + ng * 1e-3; let (x, y) = (r.next(), r.next()); let e = self.direct(p, ng, &mut r, 3).e + self.gather(p, ng, x, y, 1, &mut r, 0.05); s += e.min(all(20.)) * w; k += w }
+        for _ in 0..1500 { let t = (r.next() * n as f32) as usize % n; let m = &self.mats[self.tri_mat[t] as usize]; if m.rays & LIGHT == 0 { continue } let q = |k: usize| V3::at(&self.pos, self.idx[t * 3 + k] as usize * 3); let (a, b, c) = (q(0), q(1), q(2)); let ng = (b - a).cross(c - a); let w = ng.len().min(0.05); if w < 1e-9 { continue } let ng = ng.unit(); let p = (a + b + c) / 3. + ng * 1e-3; let (x, y) = (r.next(), r.next()); let e = self.direct(p, ng, &mut r, 3, false).e + self.gather(p, ng, x, y, 1, &mut r, 0.05); s += e.min(all(20.)) * w; k += w }
         if k > 0. { s / k } else { ZERO }
     }
 }

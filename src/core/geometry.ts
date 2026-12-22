@@ -305,16 +305,16 @@ function tube(b: Builder, g: Extract<Geometry, { type: 'tube' }>) {
 /** Groups connected triangles that face roughly the same way and lays each group flat. */
 function unwrap(b: Builder, pos: P[], nor: P[], faces: [number, number, number][], corner?: (f: number, k: number) => P) {
   const fn = faces.map(f => unit(cross(sub(pos[f[1]], pos[f[0]]), sub(pos[f[2]], pos[f[0]]))))
-  const ids = new Map<string, number>(), weld = pos.map(p => { const k = p.map(x => Math.round(x * 1e5)).join(); let i = ids.get(k); if (i === undefined) ids.set(k, i = ids.size); return i })
-  const edges = new Map<string, number[]>()
-  faces.forEach((f, i) => { for (let k = 0; k < 3; k++) { const a = weld[f[k]], c = weld[f[(k + 1) % 3]], key = a < c ? a + '_' + c : c + '_' + a, l = edges.get(key); if (l) l.push(i); else edges.set(key, [i]) } })
+  const ids = new Map<string, number>(), weld = pos.map(p => { const k = Math.round(p[0] * 1e5) + ',' + Math.round(p[1] * 1e5) + ',' + Math.round(p[2] * 1e5); let i = ids.get(k); if (i === undefined) ids.set(k, i = ids.size); return i })
+  const edges = new Map<number, number[]>(), edge = (a: number, c: number) => a < c ? a * 4194304 + c : c * 4194304 + a
+  faces.forEach((f, i) => { for (let k = 0; k < 3; k++) { const a = weld[f[k]], c = weld[f[(k + 1) % 3]], key = edge(a, c), l = edges.get(key); if (l) l.push(i); else edges.set(key, [i]) } })
   const group = new Int32Array(faces.length).fill(-1); let groups = 0
   let lo: P = [Infinity, Infinity, Infinity], hi: P = [-Infinity, -Infinity, -Infinity]
   for (const p of pos) { lo = lo.map((x, q) => Math.min(x, p[q])) as P; hi = hi.map((x, q) => Math.max(x, p[q])) as P }
   for (let s = 0; s < faces.length; s++) {
     if (group[s] >= 0) continue
     const axis = fn[s], members = [s]; group[s] = groups
-    for (let q = 0; q < members.length; q++) { const f = faces[members[q]]; for (let k = 0; k < 3; k++) { const a = weld[f[k]], c = weld[f[(k + 1) % 3]]; for (const o of edges.get(a < c ? a + '_' + c : c + '_' + a)!) if (group[o] < 0 && fn[o][0] * axis[0] + fn[o][1] * axis[1] + fn[o][2] * axis[2] > 0.5) { group[o] = groups; members.push(o) } } }
+    for (let q = 0; q < members.length; q++) { const f = faces[members[q]]; for (let k = 0; k < 3; k++) { const a = weld[f[k]], c = weld[f[(k + 1) % 3]]; for (const o of edges.get(edge(a, c))!) if (group[o] < 0 && fn[o][0] * axis[0] + fn[o][1] * axis[1] + fn[o][2] * axis[2] > 0.5) { group[o] = groups; members.push(o) } } }
     groups++
     // Upright frame: v follows world up unless the piece is horizontal.
     const m = unit(members.reduce((t, f) => [t[0] + fn[f][0], t[1] + fn[f][1], t[2] + fn[f][2]] as P, [0, 0, 0]))
@@ -347,25 +347,27 @@ function freeMesh(b: Builder, vertices: P[], polygons: number[][], crease: numbe
     return unit(t)
   })
 }
+/** Math.hypot is many times slower than this, and blobs need millions of them. */
+const hyp = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z)
 /** Signed distance of a soft blend of simple shapes. */
 export function sdf(shapes: SdfShape[]) {
   const items = shapes.map(s => {
     const q = new Quaternion().setFromEuler(new Euler(s.rotation[0] * D, s.rotation[1] * D, s.rotation[2] * D)).invert(), m = new Matrix4().makeRotationFromQuaternion(q).elements
     const z = Array.isArray(s.size) ? s.size : [s.size], a = z[0], c = z[1] ?? z[0], d = z[2] ?? z[1] ?? z[0]
     const to = s.to ? sub(s.to as P, s.position as P) : ([0, c, 0] as P), tt = to[0] ** 2 + to[1] ** 2 + to[2] ** 2 || 1, r1 = s.radiusEnd ?? a
-    const reach = s.shape === 'capsule' ? Math.max(a, r1) + Math.sqrt(tt) : s.shape === 'torus' ? a + c : Math.hypot(a, c, d)
+    const reach = s.shape === 'capsule' ? Math.max(a, r1) + Math.sqrt(tt) : s.shape === 'torus' ? a + c : hyp(a, c, d)
     return { s, reach: reach + s.round + s.blend, dist: (X: number, Y: number, Z: number) => {
       X -= s.position[0]; Y -= s.position[1]; Z -= s.position[2]
-      if (s.shape === 'capsule' && s.to) { const t = Math.max(0, Math.min(1, (X * to[0] + Y * to[1] + Z * to[2]) / tt)); return Math.hypot(X - to[0] * t, Y - to[1] * t, Z - to[2] * t) - (a + (r1 - a) * t) }
+      if (s.shape === 'capsule' && s.to) { const t = Math.max(0, Math.min(1, (X * to[0] + Y * to[1] + Z * to[2]) / tt)); return hyp(X - to[0] * t, Y - to[1] * t, Z - to[2] * t) - (a + (r1 - a) * t) }
       const x = m[0] * X + m[4] * Y + m[8] * Z, y = m[1] * X + m[5] * Y + m[9] * Z, z = m[2] * X + m[6] * Y + m[10] * Z
       switch (s.shape) {
-        case 'sphere': return Math.hypot(x, y, z) - a
-        case 'ellipsoid': { const k0 = Math.hypot(x / a, y / c, z / d), k1 = Math.hypot(x / (a * a), y / (c * c), z / (d * d)); return k1 < 1e-9 ? -Math.min(a, c, d) : k0 * (k0 - 1) / k1 }
-        case 'box': { const qx = Math.abs(x) - a / 2 + s.round, qy = Math.abs(y) - c / 2 + s.round, qz = Math.abs(z) - d / 2 + s.round; return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - s.round }
-        case 'capsule': { const t = Math.max(0, Math.min(1, y / c)); return Math.hypot(x, y - c * t, z) - (a + (r1 - a) * t) }
-        case 'cylinder': { const qx = Math.hypot(x, z) - a + s.round, qy = Math.abs(y) - c / 2 + s.round; return Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - s.round }
-        case 'torus': return Math.hypot(Math.hypot(x, z) - a, y) - c
-        case 'cone': { const h = c, r = Math.hypot(x, z), k = (y + h / 2) / h, R = a * (1 - Math.max(0, Math.min(1, k))); return Math.max((r - R) * h / Math.hypot(h, a), Math.abs(y) - h / 2) - s.round }
+        case 'sphere': return hyp(x, y, z) - a
+        case 'ellipsoid': { const k0 = hyp(x / a, y / c, z / d), k1 = hyp(x / (a * a), y / (c * c), z / (d * d)); return k1 < 1e-9 ? -Math.min(a, c, d) : k0 * (k0 - 1) / k1 }
+        case 'box': { const qx = Math.abs(x) - a / 2 + s.round, qy = Math.abs(y) - c / 2 + s.round, qz = Math.abs(z) - d / 2 + s.round; return hyp(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - s.round }
+        case 'capsule': { const t = Math.max(0, Math.min(1, y / c)); return hyp(x, y - c * t, z) - (a + (r1 - a) * t) }
+        case 'cylinder': { const qx = hyp(x, z) - a + s.round, qy = Math.abs(y) - c / 2 + s.round; return Math.min(Math.max(qx, qy), 0) + hyp(Math.max(qx, 0), Math.max(qy, 0)) - s.round }
+        case 'torus': return hyp(hyp(x, z) - a, y) - c
+        case 'cone': { const h = c, r = hyp(x, z), k = (y + h / 2) / h, R = a * (1 - Math.max(0, Math.min(1, k))); return Math.max((r - R) * h / hyp(h, a), Math.abs(y) - h / 2) - s.round }
       }
     } }
   })
@@ -393,7 +395,12 @@ function blob(b: Builder, shapes: SdfShape[], detail: number) {
   const solve = (n: number, a: P, z: P) => {
     const cell = Math.max(z[0] - a[0], z[1] - a[1], z[2] - a[2]) / n, dim = [0, 1, 2].map(q => Math.ceil((z[q] - a[q]) / cell) + 3), o = a.map(x => x - cell) as P
     const [X, Y, Z] = dim, at = (i: number, j: number, k: number) => (k * Y + j) * X + i, d = new Float32Array(X * Y * Z)
-    for (let k = 0; k < Z; k++) for (let j = 0; j < Y; j++) for (let i = 0; i < X; i++) d[at(i, j, k)] = f(o[0] + i * cell, o[1] + j * cell, o[2] + k * cell)
+    // In blocks: one look at the middle tells whether the surface can be near. Elsewhere only the sign matters.
+    const B = 4, near = cell * ((B - 1) / 2 * Math.sqrt(3) + 1) * 1.5
+    for (let K = 0; K < Z; K += B) for (let J = 0; J < Y; J += B) for (let I = 0; I < X; I += B) {
+      const m = f(o[0] + (I + (B - 1) / 2) * cell, o[1] + (J + (B - 1) / 2) * cell, o[2] + (K + (B - 1) / 2) * cell), far = Math.abs(m) > near
+      for (let k = K; k < Math.min(Z, K + B); k++) for (let j = J; j < Math.min(Y, J + B); j++) for (let i = I; i < Math.min(X, I + B); i++) d[at(i, j, k)] = far ? m : f(o[0] + i * cell, o[1] + j * cell, o[2] + k * cell)
+    }
     return { cell, X, Y, Z, at, d, o }
   }
   // A coarse pass finds the true bounds so the fine grid is not wasted on air.
@@ -403,6 +410,8 @@ function blob(b: Builder, shapes: SdfShape[], detail: number) {
   const { cell, X, Y, Z, at, d, o } = solve(detail, l2, h2)
   const vid = new Int32Array(X * Y * Z).fill(-1), pos: P[] = [], nor: P[] = [], faces: [number, number, number][] = [], e = cell * 0.05
   for (let k = 0; k < Z - 1; k++) for (let j = 0; j < Y - 1; j++) for (let i = 0; i < X - 1; i++) {
+    // Most cells are all air or all solid.
+    const w = at(i, j, k), h = d[w] < 0; if (h === d[w + 1] < 0 && h === d[w + X] < 0 && h === d[w + X + 1] < 0 && h === d[w + X * Y] < 0 && h === d[w + X * Y + 1] < 0 && h === d[w + X * Y + X] < 0 && h === d[w + X * Y + X + 1] < 0) continue
     let sx = 0, sy = 0, sz = 0, count = 0
     for (let a = 0; a < 12; a++) {
       const ax = a >> 2, u = a & 1, v = (a >> 1) & 1, p = [0, 0, 0]; p[(ax + 1) % 3] = u; p[(ax + 2) % 3] = v
@@ -420,8 +429,7 @@ function blob(b: Builder, shapes: SdfShape[], detail: number) {
     vid[at(i, j, k)] = pos.length; pos.push(p); nor.push(n)
   }
   for (let k = 1; k < Z - 1; k++) for (let j = 1; j < Y - 1; j++) for (let i = 1; i < X - 1; i++) for (let ax = 0; ax < 3; ax++) {
-    const s = [0, 0, 0]; s[ax] = 1
-    const a = d[at(i, j, k)] < 0, z = d[at(i + s[0], j + s[1], k + s[2])] < 0
+    const a = d[at(i, j, k)] < 0, z = d[at(i, j, k) + (ax ? ax === 1 ? X : X * Y : 1)] < 0
     if (a === z) continue
     const u = [0, 0, 0], v = [0, 0, 0]; u[(ax + 1) % 3] = 1; v[(ax + 2) % 3] = 1
     const q = [vid[at(i, j, k)], vid[at(i - u[0], j - u[1], k - u[2])], vid[at(i - u[0] - v[0], j - u[1] - v[1], k - u[2] - v[2])], vid[at(i - v[0], j - v[1], k - v[2])]]

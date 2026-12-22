@@ -8,11 +8,13 @@ import { png } from './png.ts'
 import type { Shot } from './scene.ts'
 
 export type PhotoFacts = { width: number; height: number; triangles: number; passes: number; noise: number; warnings: string[]; seconds: Record<string, number>; threads: number; meanBrightness: number; blownOut: number; peakMB: number }
+/** The renderer has to fit beside other things on a small machine: compile gently, and hand freed memory back at once. */
+const LEAN = ['--max-semi-space-size=1', '--optimize-for-size', '--single-threaded-gc', '--wasm-num-compilation-tasks=1']
 const node = (script: string, args: string[], flags: string[]) => new Promise<string>((ok, no) => {
-  const p = spawn(process.execPath, [...flags, new URL(script, import.meta.url).pathname, ...args], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, MALLOC_ARENA_MAX: '1' } }); let out = ''; p.stdout.on('data', d => out += d); p.on('error', no)
+  const p = spawn(process.execPath, [...flags, new URL(script, import.meta.url).pathname, ...args], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, MALLOC_ARENA_MAX: '1', MALLOC_TRIM_THRESHOLD_: '65536', MALLOC_MMAP_THRESHOLD_: '65536', MALLOC_TOP_PAD_: '0' } }); let out = ''; p.stdout.on('data', d => out += d); p.on('error', no)
   p.on('close', (code, signal) => code === 0 ? ok(out) : no(Error(signal === 'SIGKILL' ? 'The system stopped the renderer, most likely because memory ran out. Close something, or use a smaller --size.' : `The picture could not be taken (${script} ended with ${signal ?? code}).`)))
 })
-export async function takePhoto(o: { bundle: Pick<Bundle, 'room' | 'objects' | 'materials' | 'textures'>; shot: Shot; /** Further views for a sheet, two in a row. */ more?: Pick<Shot, 'position' | 'target' | 'fov'>[]; out: string; work: string; assets: string; passes: number; limit: number; threads?: number }): Promise<PhotoFacts> {
+export async function takePhoto(o: { bundle: Pick<Bundle, 'room' | 'objects' | 'materials' | 'textures'>; shot: Shot; /** Further views for a sheet, two in a row. */ more?: Pick<Shot, 'position' | 'target' | 'fov'>[]; out: string; work: string; assets: string; passes: number; limit: number; /** Noise at which a pixel is done; 0 gives every pixel all passes. */ clean?: number; threads?: number }): Promise<PhotoFacts> {
   // Not /tmp: that is often kept in memory.
   mkdirSync(o.work, { recursive: true }); const dir = mkdtempSync(join(o.work, 'shot-')), job = join(dir, 'job.json'), scene = join(dir, 'scene.bin'), t0 = performance.now()
   try {
@@ -22,6 +24,6 @@ export async function takePhoto(o: { bundle: Pick<Bundle, 'room' | 'objects' | '
       writeFileSync(o.out, png(sheet, W * 2, H * rows)); return { ...last, width: W * 2, height: H * rows, seconds: { total: Math.round((performance.now() - t0) / 100) / 10 } }
     }
     writeFileSync(job, JSON.stringify({ bundle: o.bundle, shot: o.shot, assets: o.assets })); await node('./prepare.ts', [job, scene], ['--max-semi-space-size=2', '--optimize-for-size']); rmSync(job); const prepare = Math.round((performance.now() - t0) / 100) / 10
-    const r = JSON.parse(await node('./shoot.ts', [scene, o.out, String(o.passes), String(o.limit), String(o.threads ?? 0)], ['--max-semi-space-size=1'])) as PhotoFacts; r.seconds = { prepare, ...r.seconds, total: Math.round((performance.now() - t0) / 100) / 10 }; return r
+    const r = JSON.parse(await node('./shoot.ts', [scene, o.out, String(o.passes), String(o.limit), String(o.threads ?? 0), String(o.clean ?? 0)], LEAN)) as PhotoFacts; r.seconds = { prepare, ...r.seconds, total: Math.round((performance.now() - t0) / 100) / 10 }; return r
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }

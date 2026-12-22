@@ -47,10 +47,15 @@ impl V3 {
     let s = if n.z >= 0. { 1. } else { -1. }; let a = -1. / (s + n.z); let b = n.x * n.y * a;
     (v3(1. + s * n.x * n.x * a, s * b, -s * n.x), v3(b, s + n.y * n.y * a, -n.y))
 }
+/// Cosine and sine of a share of a full turn, good to about 1e-5. Only for picking directions.
+#[inline(always)] pub fn turn(u: f32) -> (f32, f32) {
+    let x = fract(u) * 4.; let k = x.floor(); let a = (x - k - 0.5) * std::f32::consts::FRAC_PI_2; let q = a * a; let s = a * (1. - q * (1. / 6. - q * (1. / 120. - q / 5040.))); let c = 1. - q * (0.5 - q * (1. / 24. - q / 720.));
+    match k as i32 { 0 => (c, s), 1 => (-s, c), 2 => (-c, -s), _ => (s, -c) }
+}
 /// Direction around n, more likely where light counts more (cosine).
 #[inline(always)] pub fn hemi(n: V3, u: f32, v: f32) -> V3 {
-    let a = u * std::f32::consts::TAU; let q = v.sqrt(); let (t, b) = basis(n);
-    (t * (a.cos() * q) + b * (a.sin() * q) + n * (1. - v).max(0.).sqrt()).unit()
+    let (c, s) = turn(u); let q = v.sqrt(); let (t, b) = basis(n);
+    (t * (c * q) + b * (s * q) + n * (1. - v).max(0.).sqrt()).unit()
 }
 
 #[derive(Clone, Copy)]

@@ -29,8 +29,11 @@ test('rooms: create, edit by id, copy, delete', () => {
   no(/does not exist/, 'edit', 'den', '{"layout":{"floor":{"material":"nope"}}}'); assert.equal(ok('show', 'den').revision, 2, 'a refused edit changes nothing')
   ok('copy', 'den', 'den-2'); no(/--yes/, 'delete', 'den-2'); ok('delete', 'den-2', '--yes'); assert.deepEqual(ok('rooms').map((r: { id: string }) => r.id), ['den'])
 })
+test('ideas: every throw of the dice can be built, and they differ', () => {
+  const list = run('ideas', '10').out.split('\n').map(l => JSON.parse(l)); assert.equal(list.length, 10); assert.ok(new Set(list.map(i => i.place + i.shape + i.light)).size > 5); for (const [i, l] of list.slice(0, 5).entries()) ok('new', `idea-${i}`, JSON.stringify(l.start)); for (let i = 0; i < 5; i++) ok('delete', `idea-${i}`, '--yes')
+})
 test('catalogue: find, copy, save, patch and remove', () => {
-  assert.ok(ok('catalog', 'objects').objects.length > 40); assert.ok(ok('catalog', '--find', 'lamp').objects.length >= 3); const desk = ok('catalog', 'show', 'object', 'builtin:desk'); assert.ok(desk.layers.length)
+  assert.ok(ok('catalog', 'objects').objects.length > 40); assert.ok(ok('catalog', '--find', 'lamp').objects.length >= 3); assert.ok(ok('catalog', '--find', 'muse').objects.some((o: { id: string }) => o.id === 'builtin:muse_plush')); assert.equal(ok('catalog', '--find', 'octopus').objects.length, 0); assert.ok(ok('catalog', 'show', 'object', 'builtin:octopus').layers.length, 'rooms that already use it still open'); const desk = ok('catalog', 'show', 'object', 'builtin:desk'); assert.ok(desk.layers.length)
   ok('save', JSON.stringify({ materials: { rust: { color: '#a04020' } }, objects: { crate: { layers: [{ id: 'box', type: 'mesh', geometry: { type: 'box', size: [0.4, 0.4, 0.4] }, position: [0, 0.2, 0], material: 'rust' }] } } }))
   assert.deepEqual(ok('catalog', 'objects', '--mine').objects.map((o: { id: string }) => o.id), ['crate']); no(/Nothing was saved/, 'save', '{"objects":{"bad":{"layers":[]}}}'); no(/Still in use/, 'remove', 'material', 'rust'); no(/expected textures/, 'save', '{"rooms":{}}')
   assert.equal(ok('save', '--patch', '{"objects":{"crate":{"name":"Crate"}}}').saved[0].size[1], 0.4); no(/Only PNG/, 'image', new URL('../package.json', import.meta.url).pathname)

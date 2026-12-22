@@ -84,14 +84,14 @@ impl Bvh {
         if self.root == NONE { return None }
         let safe = |x: f32| if x.abs() < 1e-9 { 1e-9f32.copysign(x) } else { x }; let inv = v3(1. / safe(d.x), 1. / safe(d.y), 1. / safe(d.z));
         let s = f32x4_splat; let (ox, oy, oz, dx, dy, dz) = (s(o.x), s(o.y), s(o.z), s(d.x), s(d.y), s(d.z)); let (ix, iy, iz) = (s(inv.x), s(inv.y), s(inv.z));
-        let (nx, ny, nz) = (d.x < 0., d.y < 0., d.z < 0.); let mut best = Hit { t: far, u: 0., v: 0., tri: NONE };
+        let (kx, ky, kz) = (s(-o.x * inv.x), s(-o.y * inv.y), s(-o.z * inv.z)); let (nx, ny, nz) = (d.x < 0., d.y < 0., d.z < 0.); let mut best = Hit { t: far, u: 0., v: 0., tri: NONE };
         let mut stack = [(0u32, 0f32); 96]; stack[0] = (self.root, 0.); let mut n = 1;
         while n > 0 {
             n -= 1; let (c, near) = stack[n]; if near > best.t { continue }
             if c & LEAF != 0 {
                 let t = unsafe { self.tris.get_unchecked((c & !LEAF) as usize) };
-                let cross = |a: [v128; 3], b: [v128; 3]| [f32x4_sub(f32x4_mul(a[1], b[2]), f32x4_mul(a[2], b[1])), f32x4_sub(f32x4_mul(a[2], b[0]), f32x4_mul(a[0], b[2])), f32x4_sub(f32x4_mul(a[0], b[1]), f32x4_mul(a[1], b[0]))];
-                let dot = |a: [v128; 3], b: [v128; 3]| f32x4_add(f32x4_add(f32x4_mul(a[0], b[0]), f32x4_mul(a[1], b[1])), f32x4_mul(a[2], b[2]));
+                let cross = |a: [v128; 3], b: [v128; 3]| [f32x4_relaxed_nmadd(a[2], b[1], f32x4_mul(a[1], b[2])), f32x4_relaxed_nmadd(a[0], b[2], f32x4_mul(a[2], b[0])), f32x4_relaxed_nmadd(a[1], b[0], f32x4_mul(a[0], b[1]))];
+                let dot = |a: [v128; 3], b: [v128; 3]| f32x4_relaxed_madd(a[2], b[2], f32x4_relaxed_madd(a[1], b[1], f32x4_mul(a[0], b[0])));
                 let dir = [dx, dy, dz]; let p = cross(dir, t.b); let det = dot(t.a, p); let k = f32x4_div(s(1.), det);
                 let r = [f32x4_sub(ox, t.v[0]), f32x4_sub(oy, t.v[1]), f32x4_sub(oz, t.v[2])]; let u = f32x4_mul(dot(r, p), k); let q = cross(r, t.a); let v = f32x4_mul(dot(dir, q), k); let z = f32x4_mul(dot(t.b, q), k);
                 let zero = s(0.); let ok = v128_and(v128_and(v128_and(f32x4_ge(u, zero), f32x4_ge(v, zero)), f32x4_le(f32x4_add(u, v), s(1.))), v128_and(f32x4_gt(z, s(1e-6)), f32x4_lt(z, s(best.t))));
@@ -107,8 +107,8 @@ impl Bvh {
                 continue
             }
             let b = unsafe { self.nodes.get_unchecked(c as usize) };
-            let slab = |lo: v128, hi: v128, neg: bool, o: v128, i: v128| { let (a, b) = if neg { (hi, lo) } else { (lo, hi) }; (f32x4_mul(f32x4_sub(a, o), i), f32x4_mul(f32x4_sub(b, o), i)) };
-            let (ax, bx) = slab(b.min[0], b.max[0], nx, ox, ix); let (ay, by) = slab(b.min[1], b.max[1], ny, oy, iy); let (az, bz) = slab(b.min[2], b.max[2], nz, oz, iz);
+            let slab = |lo: v128, hi: v128, neg: bool, o: v128, i: v128| { let (a, b) = if neg { (hi, lo) } else { (lo, hi) }; (f32x4_relaxed_madd(a, i, o), f32x4_relaxed_madd(b, i, o)) };
+            let (ax, bx) = slab(b.min[0], b.max[0], nx, kx, ix); let (ay, by) = slab(b.min[1], b.max[1], ny, ky, iy); let (az, bz) = slab(b.min[2], b.max[2], nz, kz, iz);
             let t0 = f32x4_pmax(f32x4_pmax(ax, ay), f32x4_pmax(az, s(0.))); let t1 = f32x4_pmin(f32x4_pmin(bx, by), f32x4_pmin(bz, s(best.t)));
             let mut m = i32x4_bitmask(f32x4_le(t0, t1)) as u32; if m == 0 { continue }
             let mut ts = [0f32; 4]; unsafe { v128_store(ts.as_mut_ptr() as *mut v128, t0) }; let from = n;

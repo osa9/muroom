@@ -18,7 +18,7 @@ pub struct Material {
     pub glow: f32, pub pick: f32,
 }
 #[derive(Clone, Copy, Default)]
-pub struct Lamp { pub kind: i32, pub p: V3, pub down: V3, pub right: V3, pub fwd: V3, pub color: V3, pub radius: f32, pub outer: f32, pub inner: f32, pub w: f32, pub h: f32 }
+pub struct Lamp { pub kind: i32, pub p: V3, pub down: V3, pub right: V3, pub fwd: V3, pub color: V3, pub lum: f32, pub radius: f32, pub outer: f32, pub inner: f32, pub w: f32, pub h: f32 }
 #[derive(Clone, Copy)]
 pub struct Portal { pub o: V3, pub u: V3, pub v: V3, pub n: V3, pub area: f32 }
 #[derive(Clone, Copy)]
@@ -38,7 +38,7 @@ impl Scene {
     pub fn new(pos: Vec<f32>, nor: Vec<f32>, uv: Vec<f32>, lift: Vec<f32>, idx: Vec<u32>, tri_mat: Vec<u16>, mats: &[f32], lamps: &[f32], portals: &[f32], tex: Vec<Texture>, g: &[f32]) -> Scene {
         let mut mats: Vec<Material> = mats.chunks_exact(MAT).map(|m| Material { color: V3::at(m, 0), rough: m[3], metal: m[4], emit: V3::at(m, 5), opacity: m[8], tex: m[9] as i32, flags: m[10] as u32, bump: m[11], coat: m[12], sheen: V3::at(m, 13), rays: m[16] as u32, mid: V3::at(m, 17), glow: 0., pick: 0. }).collect();
         for m in &mut mats { let mut e = m.emit; if m.flags & GLOW != 0 && m.tex >= 0 { e = e * tex[m.tex as usize].mean } m.glow = e.lum() }
-        let lamps = lamps.chunks_exact(LAMP).map(|l| Lamp { kind: l[0] as i32, p: V3::at(l, 1), down: V3::at(l, 4), right: V3::at(l, 7), fwd: V3::at(l, 4).cross(V3::at(l, 7)), color: V3::at(l, 10), radius: l[13], outer: l[14], inner: l[15], w: l[16], h: l[17] }).collect();
+        let lamps = lamps.chunks_exact(LAMP).map(|l| Lamp { kind: l[0] as i32, p: V3::at(l, 1), down: V3::at(l, 4), right: V3::at(l, 7), fwd: V3::at(l, 4).cross(V3::at(l, 7)), color: V3::at(l, 10), lum: V3::at(l, 10).lum(), radius: l[13], outer: l[14], inner: l[15], w: l[16], h: l[17] }).collect();
         let portals = portals.chunks_exact(9).map(|p| { let (u, v) = (V3::at(p, 3), V3::at(p, 6)); let n = u.cross(v); Portal { o: V3::at(p, 0), u, v, n: n.unit(), area: n.len() } }).collect();
         // Glowing triangles, chosen by power. Shapes with a huge number of them are only found by chance.
         let area = |t: usize| { let p = |k: usize| V3::at(&pos, idx[t * 3 + k] as usize * 3); (p(1) - p(0)).cross(p(2) - p(0)).len() / 2. };
