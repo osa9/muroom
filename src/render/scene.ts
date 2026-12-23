@@ -4,13 +4,16 @@ import { Matrix3, Matrix4, ShapeUtils, Vector2, Vector3 } from 'three'
 import { PATTERNS, type Bundle, type MaterialDoc, type TextureDoc, type TextureLayer, type Vec3 } from '../core/schema.ts'
 import { compileRoom, floorPoints, type Part } from '../core/compile.ts'
 import { bounds } from '../core/geometry.ts'
+import { atlasUv, lightCharts, packAtlas } from '../core/atlas.ts'
 import { resolveEnvironment, resolveMaterial, resolveTexture } from '../core/library.ts'
 import { pose, REST, type Look } from './pose.ts'
 
-export type Shot = { position: Vec3; target: Vec3; fov: number; width: number; height: number; time: number; dof?: number; soft?: number; edges?: number; focus?: Vec3 | null; maxTexture: number; now?: number }
+export type Shot = { position: Vec3; target: Vec3; fov: number; width: number; height: number; time: number; dof?: number; soft?: number; edges?: number; focus?: Vec3 | null; maxTexture: number; now?: number; /** Prepare the light of every surface instead of a picture: width and height are the size of the lightmap. */ bake?: boolean }
+/** Where each surface lies in the lightmap; the viewer needs it back. */
+export type AtlasInfo = { size: number; density: number; rects: string }
 export type Raster = (layer: TextureLayer, width: number, height: number) => Uint8Array | null
 export const SLOTS = ['params', 'position', 'normal', 'uv', 'index', 'triangle', 'material', 'lamp', 'portal', 'texture', 'layer', 'picture', 'pixels', 'volume', 'particle', 'ids', 'lift'] as const
-export type SceneData = { arrays: (Float32Array | Uint32Array)[]; triangles: number; warnings: string[] }
+export type SceneData = { arrays: (Float32Array | Uint32Array)[]; triangles: number; warnings: string[]; atlas?: AtlasInfo }
 
 const CAMERA = 1, MIRROR = 2, LIGHT = 4, CULL = 8, CUTOUT = 16, GLASS = 1, CUT = 2, GLOW = 4, ROUGH_SET = 8, TWO_SIDED = 16, WINDOW = 32
 
@@ -40,7 +43,8 @@ export function buildScene(b: Pick<Bundle, 'room' | 'objects' | 'materials' | 't
 
   // Animated things take the pose of this moment.
   const poses = c.pivots.map(p => pose(p, shot.time, now)), worlds: Matrix4[] = []; c.pivots.forEach((p, i) => worlds.push(p.parent < 0 ? poses[i].matrix : worlds[p.parent].clone().multiply(poses[i].matrix)))
-  const placeOf = (x: { pivot: number; matrix: Matrix4 }) => x.pivot < 0 ? x.matrix : worlds[x.pivot].clone().multiply(x.matrix), lookOf = (x: { pivot: number }): Look => x.pivot < 0 ? REST : poses[x.pivot].look
+  // Light is baked for things at rest: the viewer moves them later.
+  const placeOf = (x: { pivot: number; matrix: Matrix4; world?: Matrix4 }) => shot.bake && x.world ? x.world : x.pivot < 0 ? x.matrix : worlds[x.pivot].clone().multiply(x.matrix), lookOf = (x: { pivot: number }): Look => shot.bake || x.pivot < 0 ? REST : poses[x.pivot].look
   const hidden = (cut?: string) => { const q = cut ? c.cuts[cut] : undefined; return !!q && (cam.x - q.point[0]) * q.normal[0] + (cam.y - q.point[1]) * q.normal[1] + (cam.z - q.point[2]) * q.normal[2] <= 0 }
 
   // ---- materials
@@ -48,7 +52,7 @@ export function buildScene(b: Pick<Bundle, 'room' | 'objects' | 'materials' | 't
   const texOf = (ref: string | null | undefined) => { const doc = ref ? resolveTexture(ref, b.textures) : undefined; if (!doc) return -1; const k = JSON.stringify(doc); let i = texKeys.get(k); if (i === undefined) { texKeys.set(k, i = textures.length); textures.push({ doc, need: 0 }) } return i }
   const matOf = (p: Part, d: MaterialDoc, tex: number, look: Look) => {
     const glass = !!d.glass, cutout = !!d.cutout && tex >= 0, two = !!d.doubleSided || p.sheet, opacity = (d.opacity ?? (glass ? 0.18 : 1)) * look.opacity, solid = !glass && (opacity >= 0.999 || cutout), white = d.color ?? '#ffffff'
-    const rays = (hidden(p.cut) ? 0 : CAMERA) | MIRROR | (solid && p.shadow ? LIGHT : 0) | (two || glass ? 0 : CULL) | (cutout ? CUTOUT : 0), flags = (glass ? GLASS : 0) | (cutout ? CUT : 0) | (d.emissiveMap && tex >= 0 ? GLOW : 0) | (tex >= 0 && d.roughness !== undefined ? ROUGH_SET : 0) | (two ? TWO_SIDED : 0)
+    const rays = (hidden(p.cut) ? 0 : CAMERA) | MIRROR | (solid && p.shadow && !(shot.bake && p.moves) ? LIGHT : 0) | (two || glass ? 0 : CULL) | (cutout ? CUTOUT : 0), flags = (glass ? GLASS : 0) | (cutout ? CUT : 0) | (d.emissiveMap && tex >= 0 ? GLOW : 0) | (tex >= 0 && d.roughness !== undefined ? ROUGH_SET : 0) | (two ? TWO_SIDED : 0)
     const m = [...linear(white), d.roughness ?? 0.6, d.metalness ?? 0, ...(d.emissive ? linear(d.emissive, (d.emissiveIntensity ?? 1) * look.emissive) : [0, 0, 0]), opacity, tex, flags, d.normalStrength ?? 1, d.clearcoat ?? 0, ...linear(d.sheenColor ?? white, d.sheen ?? 0), rays, 0, 0, 0]; while (m.length < 28) m.push(0)
     const k = m.join(); let i = matKeys.get(k); if (i === undefined) { matKeys.set(k, i = mats.length); mats.push(m) } return i
   }
@@ -78,6 +82,15 @@ export function buildScene(b: Pick<Bundle, 'room' | 'objects' | 'materials' | 't
     p.outline.forEach((o, i) => { a.set(o[0], o[1], 0).applyMatrix4(p.matrix).toArray(P, (v + i) * 3); n.toArray(N, (v + i) * 3) }); for (const t of tris) { M[q / 3] = mats.length; const flip = ShapeUtils.area(t.map(i => new Vector2(...p.outline[i]))) < 0; I[q] = t[0] + v; I[q + 1] = t[flip ? 2 : 1] + v; I[q + 2] = t[flip ? 1 : 2] + v; q += 3 } v += p.outline.length; mats.push(m)
   }
 
+  // ---- where every corner lies in the lightmap: front, then back
+  let place = new Float32Array(0), atlas: AtlasInfo | undefined
+  if (shot.bake) {
+    const { sides, charts } = lightCharts(c.parts, i => resolveMaterial(c.parts[i].material, b.materials)), at = packAtlas(charts, shot.width), from: number[] = []; let n = 0; for (const p of c.parts) { from.push(n); n += p.geo.position.length / 3 }
+    place = new Float32Array(nv * 4).fill(-1); const uv = new Float32Array(2)
+    for (const s of sides) { const g = c.parts[s.part].geo; g.charts.forEach((chart, i) => { for (let k = chart.start; k < chart.start + chart.count; k++) { atlasUv(at, s.first + i, chart, g.lm[k * 2], g.lm[k * 2 + 1], uv, 0); place.set(uv, (from[s.part] + k) * 4 + (s.back ? 2 : 0)) } }) }
+    atlas = { size: at.size, density: at.density, rects: Buffer.from(at.rects.buffer, at.rects.byteOffset, at.rects.byteLength).toString('base64') }
+  }
+
   // ---- textures, only as fine as this picture can show
   const texList: number[] = [], layers: number[] = [], pictures: number[] = [], pixels: Uint8Array[] = []; let bytes = 0
   for (const { doc, need } of textures) {
@@ -90,7 +103,7 @@ export function buildScene(b: Pick<Bundle, 'room' | 'objects' | 'materials' | 't
   const pix = new Uint8Array(Math.max(4, bytes)); let at = 0; for (const p of pixels) { pix.set(p, at); at += p.length }
 
   // ---- lamps, windows
-  const lamps = c.lights.flatMap(x => { const k = x.intensity * lookOf(x).intensity; if (k <= 0) return []; const w = placeOf(x), col = (i: number) => new Vector3().setFromMatrixColumn(w, i).normalize(), d = col(1).negate(), t = x.angle * Math.PI / 180, at = new Vector3().setFromMatrixPosition(w); return [...[['point', 'spot', 'area'].indexOf(x.kind), ...at.toArray(), ...d.toArray(), ...col(0).toArray(), ...linear(x.color, k), x.radius, Math.cos(t), Math.cos(t * (1 - x.penumbra * 0.95)), ...x.size], 0, 0] })
+  const lamps = c.lights.flatMap(x => { if (shot.bake && x.animated) return []; const k = x.intensity * lookOf(x).intensity; if (k <= 0) return []; const w = placeOf(x), col = (i: number) => new Vector3().setFromMatrixColumn(w, i).normalize(), d = col(1).negate(), t = x.angle * Math.PI / 180, at = new Vector3().setFromMatrixPosition(w); return [...[['point', 'spot', 'area'].indexOf(x.kind), ...at.toArray(), ...d.toArray(), ...col(0).toArray(), ...linear(x.color, k), x.radius, Math.cos(t), Math.cos(t * (1 - x.penumbra * 0.95)), ...x.size], 0, 0] })
   const closed = l.ceiling.enabled && l.walls.length >= 3, portals = closed ? c.portals.flatMap(p => { const s = bounds(p.outline.flatMap(o => [o[0], o[1], 0])), o = new Vector3(s.min[0], s.min[1], 0).applyMatrix4(p.matrix); return [o, new Vector3(s.max[0], s.min[1], 0).applyMatrix4(p.matrix).sub(o), new Vector3(s.min[0], s.max[1], 0).applyMatrix4(p.matrix).sub(o)].flatMap(x => x.toArray()) }) : []
 
   // ---- smoke and particles
@@ -110,7 +123,7 @@ export function buildScene(b: Pick<Bundle, 'room' | 'objects' | 'materials' | 't
   const g = new Float32Array(96), put = (i: number, ...x: number[]) => g.set(x, i), az = env.sunAzimuth * Math.PI / 180, el = env.sunElevation * Math.PI / 180, sun = [Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)], f = shot.focus ?? r.focus ?? shot.target, focus = Math.max(0.05, cam.distanceTo(new Vector3(...f)))
   put(0, shot.width, shot.height, ...cam.toArray(), ...right.toArray(), ...up.toArray(), ...fwd.toArray(), tan, (shot.dof ?? r.dof) * focus * 0.022, focus); put(17, ...linear(env.sunColor, env.sunIntensity), env.sunSoftness * 0.035, env.bounce, r.giBounces + 1, ...linear(r.ambientColor, r.ambient), r.giIntensity, r.reflections, env.background === 'environment' ? 0 : 1, r.exposure)
   put(32, ...linear(env.skyTop), ...linear(env.skyHorizon), ...linear(env.ground), ...linear(env.glow), ...linear(env.sunColor), ...sun, ...linear(env.backdropColor), env.skyIntensity, env.glowIntensity, env.clouds, env.stars, env.moon, env.aurora, ['none', 'city', 'mountains', 'forest', 'ocean', 'hills'].indexOf(env.backdrop), env.backdropLights, env.backdropHeight, env.sunIntensity, 5)
-  put(64, ...linear(env.backgroundColor), ...linear(env.backgroundColor2 === '#000000' ? env.backgroundColor : env.backgroundColor2), shot.time); put(72, r.exposure, ['agx', 'aces', 'neutral', 'linear'].indexOf(r.toneMapping), r.contrast, r.saturation, r.temperature, r.tint, r.bloom, r.bloomRadius, r.bloomThreshold, r.vignette, r.grain, shot.soft ?? r.softFocus, shot.edges ?? r.whiteEdges)
+  put(64, ...linear(env.backgroundColor), ...linear(env.backgroundColor2 === '#000000' ? env.backgroundColor : env.backgroundColor2), shot.time); put(72, r.exposure, ['agx', 'aces', 'neutral', 'linear'].indexOf(r.toneMapping), r.contrast, r.saturation, r.temperature, r.tint, r.bloom, r.bloomRadius, r.bloomThreshold, r.vignette, r.grain, shot.soft ?? r.softFocus, shot.edges ?? r.whiteEdges); if (atlas) put(90, atlas.density)
   const F = (x: number[]) => Float32Array.from(x)
-  return { arrays: [g, P, N, U, I, M, F(mats.flat()), F(lamps), F(portals), F(texList), F(layers), F(pictures), new Uint32Array(pix.buffer), F(volumes), F(systems), F(ids), L], triangles: ni / 3, warnings }
+  return { arrays: [g, P, N, U, I, M, F(mats.flat()), F(lamps), F(portals), F(texList), F(layers), F(pictures), new Uint32Array(pix.buffer), F(volumes), F(systems), F(ids), L, place], triangles: ni / 3, warnings, atlas }
 }

@@ -1,0 +1,11 @@
+{
+  "name": "muroom",
+  "main": "worker/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "muroom.hansode.club", "custom_domain": true }],
+  "assets": { "directory": "public", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "muroom" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "muroom", "database_id": "5a8870eb-651d-4707-9be1-94c6f59219db" }]
+}

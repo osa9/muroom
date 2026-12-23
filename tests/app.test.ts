@@ -17,11 +17,11 @@ function look(file: string) {
   return { w, h, at: (x0: number, y0: number, x1: number, y1: number) => { const c = [0, 0, 0]; let n = 0; for (let y = Math.floor(y0 * h); y < y1 * h; y++) for (let x = Math.floor(x0 * w); x < x1 * w; x++) { for (let k = 0; k < 3; k++) c[k] += px[(y * w + x) * 3 + k]; n++ } return c.map(v => v / n) } }
 }
 
-test('the renderer can reach nothing but its own memory', () => {
+test('the renderer can reach nothing but its own memory, and only publishing uses a network', () => {
   const uses = (f: string) => WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(new URL(`../src/render/${f}`, import.meta.url)))).map(i => `${i.module}.${i.name}:${i.kind}`)
   assert.deepEqual(uses('engine.wasm'), ['env.memory:memory']); assert.deepEqual(uses('svg.wasm'), [])
-  const code = readdirSync(new URL('../src', import.meta.url), { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts')).map(f => readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')).join('\n')
-  assert.doesNotMatch(code, /from 'node:(net|http|https|http2|tls|dgram|dns)|\bfetch\(|WebSocket/, 'nothing in the app uses a network')
+  const code = Object.fromEntries(readdirSync(new URL('../src', import.meta.url), { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts')).map(f => [f, readFileSync(new URL('../src/' + f, import.meta.url), 'utf8')])), online = /['"](node:)?(net|http|https|http2|tls|dgram|dns)(\/promises)?['"]|\bfetch\b|WebSocket|EventSource/
+  assert.deepEqual(Object.keys(code).filter(f => online.test(code[f])), ['publish.ts'], 'only publishing uses a network'); assert.deepEqual(Object.keys(code).filter(f => /['"][^'"]*publish\.ts['"]/.test(code[f])), ['cli.ts']); assert.doesNotMatch(code['cli.ts'], /from '\.\/publish\.ts'/, 'and it is loaded only by its own commands')
 })
 test('rooms: create, edit by id, copy, delete', () => {
   ok('new', 'den', '{"name":"Den","layout":{"width":4}}'); no(/already is a room/, 'new', 'den'); no(/3-48 characters/, 'new', '../x'); no(/not valid JSON/, 'edit', 'den', '{oops')

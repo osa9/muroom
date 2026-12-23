@@ -5,7 +5,7 @@ const PI: f32 = std::f32::consts::PI;
 
 /// Light arriving at a point, as irradiance. The chosen directions are kept so shiny surfaces can show them.
 #[derive(Default)]
-pub struct Arriving { pub e: V3, pub lamp: Option<(V3, V3, f32)> }
+pub struct Arriving { pub e: V3, pub lamp: Option<(V3, V3, f32)>, /** Directions, each as long as its light is bright. */ pub way: V3 }
 
 pub struct Look { pub albedo: V3, pub emit: V3, pub rough: f32, pub metal: f32, pub n: V3, pub f0: V3, pub opacity: f32 }
 /// What one ray from the camera found, kept in parts so noise can be cleaned without blurring detail.
@@ -13,7 +13,7 @@ pub struct Look { pub albedo: V3, pub emit: V3, pub rough: f32, pub metal: f32, 
 pub struct Seen { pub diffuse: V3, pub albedo: V3, pub gloss: V3, pub direct: V3, pub n: V3, pub depth: f32, pub rough: f32 }
 
 impl Scene {
-    fn portal_pdf(&self, p: V3, d: V3) -> f32 {
+    pub fn portal_pdf(&self, p: V3, d: V3) -> f32 {
         if self.portals.is_empty() { return 0. } let mut s = 0.;
         for q in &self.portals { let c = d.dot(q.n); if c.abs() < 1e-4 { continue } let t = (q.o - p).dot(q.n) / c; if t <= 0. { continue } let r = p + d * t - q.o; let (a, b) = (r.dot(q.u) / q.u.dot(q.u), r.dot(q.v) / q.v.dot(q.v)); if (0. ..=1.).contains(&a) && (0. ..=1.).contains(&b) { s += t * t / (c.abs() * q.area) } } s / self.portals.len() as f32
     }
@@ -56,7 +56,7 @@ impl Scene {
             let k = way.map(|w| w.0.lum()); let sum = k[0] + k[1] + k[2]; if sum <= 0. { return out } let x = r.next() * sum; let i = if x < k[0] { 0 } else if x < k[0] + k[1] || k[2] <= 0. { 1 } else { 2 };
             if k[i] > 0. && !self.blocked(p, way[i].1, way[i].2) { out.e = way[i].0 * (sum / k[i]) } return out
         }
-        for (i, w) in way.iter().enumerate() { if w.0.lum() > 0. && !self.blocked(p, w.1, w.2) { out.e += w.0; if i == 0 { out.lamp = Some((w.1, w.0, size)) } } }
+        for (i, w) in way.iter().enumerate() { if w.0.lum() > 0. && !self.blocked(p, w.1, w.2) { out.e += w.0; out.way += w.1 * w.0.lum(); if i == 0 { out.lamp = Some((w.1, w.0, size)) } } }
         out
     }
     fn shine(&self, m: &Material, tri: u32, b: f32, c: f32) -> V3 { if m.flags & GLOW != 0 && m.tex >= 0 { let (u, v) = self.uv_at(tri, b, c); let s = self.tex[m.tex as usize].at(u, v, 1. / 32.); m.emit * s.color * s.a } else { m.emit } }
@@ -72,7 +72,7 @@ impl Scene {
     }
     /// Light leaving a surface towards a ray that came from another surface.
     /// `seen`: chance that the ray was aimed by its own surface, for glowing things that are also aimed at directly.
-    fn leaving(&self, s: &Surface, d: V3, pb: Option<f32>, left: u32, r: &mut Rng, width: f32) -> V3 {
+    pub fn leaving(&self, s: &Surface, d: V3, pb: Option<f32>, left: u32, r: &mut Rng, width: f32) -> V3 {
         let m = &self.mats[s.mat as usize]; if s.back && m.flags & TWO_SIDED == 0 { return ZERO }
         let l = self.look(s, width, false); let mut out = ZERO;
         if l.emit.lum() > 0. { let w = match pb { Some(pb) if m.pick > 0. => { let pl = m.pick * s.t * s.t / d.dot(s.ng).abs().max(1e-4); pb / (pb + pl) } _ => 1. }; out += l.emit * w }
@@ -92,9 +92,7 @@ impl Scene {
     }
     /// Light arriving from one direction, picked by (a, b), as irradiance.
     pub fn gather(&self, p: V3, n: V3, a: f32, b: f32, left: u32, r: &mut Rng, width: f32) -> V3 {
-        let d = hemi(n, a, b); let pb = n.dot(d).max(1e-4) / PI;
-        let l = match self.hit(p, d, LIGHT) { None => { let w = if self.portals.is_empty() { 1. } else { pb / (pb + self.portal_pdf(p, d)) }; self.dome.at(d) * (self.bounce * w) } Some(s) => { let w = width + s.t * 0.3; self.leaving(&s, d, Some(pb), left, r, w) } };
-        let k = l.lum(); if !l.ok() { ZERO } else if k > 24. { l * (24. / k) * PI } else { l * PI }
+        self.around(p, n, hemi(n, a, b), left, r, width).0
     }
     fn window(&self, s: &Surface) -> V3 { let mid = self.mats[s.mat as usize].mid; let v = self.cam - mid; let eye = mid + v * (3.2 / v.len().max(0.001)).min(1.); self.sky.look((s.p - eye).unit(), true) }
     /// What a mirror-like ray sees.

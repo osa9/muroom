@@ -24,8 +24,10 @@ node src/cli.ts guide    # 部屋の作り方
 node src/cli.ts help     # コマンド一覧
 ```
 
+部屋は、ブラウザで歩き回れる形でWebに公開することもできます（任意）。やり方は `node src/cli.ts guide publish` にあります。通信するのは `publish`、`published`、`unpublish` の3つのコマンドだけです。
+
 Node.js 22.18以上が必要です。
 
-ビルド済みのファイルは `src/render/*.wasm` の2つだけです。ソースは `engine/` と `svg/`、作り方はそれぞれの `build.sh` にあります。
+ビルド済みのファイルは `src/render/*.wasm` の2つだけです。ソースは `engine/` と `svg/`、作り方はそれぞれの `build.sh` にあります。`site/` は公開先のサイトのソースで、部屋を作るだけなら使いません。
 
 開発については [AGENTS.md](AGENTS.md)、同梱コードのライセンスは [THIRD_PARTY.txt](THIRD_PARTY.txt) にあります。

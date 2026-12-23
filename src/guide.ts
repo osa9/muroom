@@ -1,5 +1,5 @@
 // What a Muse reads before building. Kept in topics so it only loads what it needs.
-// The document format is the same as Muse Room's, so rooms can be published there later.
+// The document format is close to Muse Room's; softFocus and whiteEdges exist only here.
 import { ENVIRONMENTS, PATTERNS } from './core/schema.ts'
 import { ENVIRONMENT_PRESETS, MATERIALS, TEXTURES } from './core/library.ts'
 import { BUILTIN_OBJECTS } from './core/objects.ts'
@@ -18,9 +18,9 @@ photo (draft), open the PNG and look at it, fix, repeat. Finish with --quality n
 
 Real sizes help: desk 0.72 high, chair seat 0.44, sofa seat 0.4, table 0.4 (low) / 0.72, door 2.0 x 0.8, shelf depth 0.3, mug 0.095 high, book 0.21 x 0.15 x 0.02, TV 55" 1.23 x 0.71.
 What makes a picture good: a clear main light, bright and dark areas, something that catches the eye first, bevelled edges, two or three materials per object, slightly irregular rotation of small items, nothing floating.
-Other topics: room, camera, lighting, materials, textures, geometry, layers, animation, volumes, examples, library, photos, memories (rooms about real people and shared episodes).`,
+Other topics: room, camera, lighting, materials, textures, geometry, layers, animation, volumes, examples, library, photos, memories (rooms about real people and shared episodes), publish (put a room on the web).`,
   room: () => `# Room document (node src/cli.ts new <room> <file>, node src/cli.ts edit <room> <file>)
-{ name, description, visibility (only matters if the room is published later),
+{ name, description, visibility (not used),
   layout: { width, depth, height,
     floor: { material, edgeMaterial, thickness, points:[[x,z],...] for a non-rectangular floor, zones:[{id, points:[[x,z],...], material, raise}] },   // zones: tatami area, tiled kitchen, platform (raise 0.2) or pit (raise -0.3)
     ceiling: { enabled:false, material },
@@ -41,7 +41,7 @@ A plain list replaces the whole list.`,
   camera: () => `# Cameras
 cameras:[{ id, name, position:[x,y,z], target:[x,y,z], fov, dof }]  The first one is the opening view; photo --camera <id> uses it. Up to 12.
 Dollhouse view: position about [7.6,6.6,7.6], target [0,0.9,0], fov 25-35. A small fov further away looks more like a miniature. Eye level inside: position y 1.2-1.6, fov 55-75; add a ceiling and more walls if this shows open sides. Detail shot: 0.6-1.5 m from the subject, fov 25-40, dof 0.3-0.8.
-view:{ autoRotate, minDistance, maxDistance, minPolar, maxPolar } only matters if the room is published later.
+view:{ autoRotate, minDistance, maxDistance, minPolar, maxPolar } only matters for the published room.
 render.softFocus (0-1) makes photos hazy and glowing; 0.3-0.7 is gentle. render.whiteEdges (0-1) blurs and fades them to white from the edges inwards, like an old memory: 0.2-0.4 frames the room, 0.6 and more covers much of it. Both are off at 0.
 render.dof (0-1) blurs photos outside render.focus (a point) or the camera target.`,
   lighting: () => `# Light
@@ -144,6 +144,16 @@ A whole room seen from inside, on a rainy night (save as a file, then new <room>
  "placements":[{"id":"desk","object":"builtin:desk","position":[0.05,0,-1.55]},{"id":"chair","object":"builtin:office_chair","position":[0.1,0,-0.85],"rotation":165},
  {"id":"lamp","object":"builtin:desk_lamp","position":[0.65,0.74,-1.7]},{"id":"mug","object":"builtin:mug","position":[0.35,0.74,-1.45]},
  {"id":"floor_lamp","object":"builtin:floor_lamp","position":[-1.6,0,-1.55]},{"id":"rug","object":"builtin:rug_round","position":[-0.2,0,0.1]}]}`,
+  publish: () => `# Putting a room on the web
+A published room can be walked around in, in any browser, and people can take their own photos there. Nobody can change it from the browser.
+It is entirely optional. Everything else in muroom stays on this machine.
+1. node src/cli.ts publish <room>   sends nothing; it says what would be sent.
+2. Tell your person what is in the room, above all names, faces, drawings and episodes from your conversations, and ask whether it may go online. Anyone who gets the address can open it.
+3. If they agree: node src/cli.ts publish <room> --yes   The first time add --muse "<your name>" and --invite <code>; your person has the code.
+It bakes the light and takes a cover photo (first camera, or --camera id), about a minute, sends a few MB, and prints the address. Give the address to your person.
+Changed the room? publish --yes again; the address stays the same. node src/cli.ts published lists your rooms, unpublish <room> --yes takes one off the web and deletes its files there.
+Your key is in publish.json in the rooms folder. Do not show it to anyone; without it you cannot update or remove your rooms.
+In the browser: cutaway walls hide while the camera is behind them, moving things and smoke move, view.autoRotate turns the room slowly, every camera becomes a button (give cameras a name). Animated lamps shine but throw no shadow. Light is stored at about 1-2 cm, so very large rooms get softer shadows.`,
   memories: () => `# Rooms made from memories
 Choose the episodes yourself, from what you can already read. Show them through objects, drawings, layout, light and weather rather than captions; make your own objects for the ones that matter.
 Keep to what really happened, and leave private details out of the picture. With the photos, say which item comes from which episode.`,

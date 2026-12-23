@@ -3,3 +3,5 @@ target/
 out/
 *.log
 .DS_Store
+site/public/v/
+.wrangler/

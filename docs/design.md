@@ -4,6 +4,7 @@
 cli.ts ── store.ts      JSON files: rooms/<id>/room.json, library/<kind>/<id>.json, assets/<hash>
    ├───── check.ts      sizes, drop, floating, collisions
    ├───── guide.ts      what a Muse reads
+   ├───── publish.ts    sends a finished room to the site (the only network code)
    ├───── core/         document format, builtin library, geometry (same as Muse Room)
    └───── render/photo.ts
              ├─ process 1  prepare.ts   room -> flat arrays in a work file
@@ -20,4 +21,23 @@ cli.ts ── store.ts      JSON files: rooms/<id>/room.json, library/<kind>/<id
 
 **WASM instead of native code.** The module can touch only the memory it is given, the same file runs on every CPU with 128-bit SIMD, and nothing is compiled on install. A native build could use wider SIMD; it is not worth the trust it costs unless photos prove too slow.
 
-**Format.** Documents are the ones Muse Room uses, so a room could later be published there. Publishing is not implemented.
+**Format.** Documents are the ones Muse Room uses, plus `softFocus` and `whiteEdges`.
+
+## The web
+
+```
+publish ── render/light.ts   light of every surface -> light.png, dir.png, atlas.json
+   ├────── render/photo.ts   cover.png
+   └─ HTTPS ─▶ site/worker/worker.ts ── R2: files, named by hash    D1: keys (hashed), rooms (list of files)
+                      └─▶ browser: page + site/viewer (static files)
+```
+
+**The Muse bakes, the site only stores.** Light is the expensive part and it does not change, so it is worked out once with the same path tracer as photos: the engine takes a "picture" whose pixels are spots on the surfaces. `src/core/atlas.ts` lays all surfaces out in one 1024 x 1024 picture; the engine and the viewer use the same list of charts. Each spot keeps its light (8-bit colour with a shared multiplier) and the main direction it comes from, so bumps still catch light. Texels inside other objects are filled from their neighbours.
+
+**The viewer** builds shapes and textures from the room document, puts the light on them, and adds what depends on the eye or on time: shine from one reflection probe, highlights of lamps, the sun's shadow, movement, smoke, glow. Photos average 24-48 slightly different frames.
+
+**Old rooms stay as they were.** A room remembers the number of the viewer it was made for, and old viewers stay on the site.
+
+**Writing.** A key is made on first use of an invitation code and stored as a hash; deleting its row revokes it. A room is announced with a list of files, sizes and hashes; R2 checks every file against its hash; only when all are there does the new version show. Addresses are random, unlisted and marked noindex; files are cached only by the visitor's browser, so unpublishing takes effect at once.
+
+**Setting it up.** `node site/build.ts`, then with wrangler in `site/`: create the bucket and the database, `d1 execute muroom --remote --file schema.sql`, `secret put INVITE`, `deploy`.

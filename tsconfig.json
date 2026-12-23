@@ -11,5 +11,5 @@
     "types": ["node"],
     "erasableSyntaxOnly": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "site"]
 }

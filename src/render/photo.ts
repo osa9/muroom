@@ -9,6 +9,8 @@ import type { Shot } from './scene.ts'
 
 /** `passes` is the most any pixel gets; `clean` is the visible noise at which it may stop earlier. */
 export const QUALITY = { draft: { scale: 1, passes: 12, clean: 0.025, limit: 40, texture: 1024 }, normal: { scale: 1.5, passes: 24, clean: 0.016, limit: 150, texture: 1024 }, final: { scale: 1.8, passes: 48, clean: 0.012, limit: 300, texture: 2048 } }
+/** The light picture for the web: its side in texels, and when it is clean enough. */
+export const LIGHT = { size: 1024, passes: 96, clean: 0.006, limit: 400 }
 export type PhotoFacts = { width: number; height: number; triangles: number; passes: number; noise: number; warnings: string[]; seconds: Record<string, number>; threads: number; meanBrightness: number; blownOut: number; peakMB: number }
 /** The renderer has to fit beside other things on a small machine: compile gently, and hand freed memory back at once. */
 const LEAN = ['--max-semi-space-size=1', '--optimize-for-size', '--single-threaded-gc', '--wasm-num-compilation-tasks=1']
@@ -27,5 +29,13 @@ export async function takePhoto(o: { bundle: Pick<Bundle, 'room' | 'objects' | '
     }
     writeFileSync(job, JSON.stringify({ bundle: o.bundle, shot: o.shot, assets: o.assets })); await node('./prepare.ts', [job, scene], ['--max-semi-space-size=2', '--optimize-for-size']); rmSync(job); const prepare = Math.round((performance.now() - t0) / 100) / 10
     const r = JSON.parse(await node('./shoot.ts', [scene, o.out, String(o.passes), String(o.limit), String(o.threads ?? 0), String(o.clean ?? 0)], LEAN)) as PhotoFacts; r.seconds = { prepare, ...r.seconds, total: Math.round((performance.now() - t0) / 100) / 10 }; return r
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+/** Works out the light of every surface for the web viewer, and leaves light.png, dir.png and atlas.json in `out`. */
+export async function bakeLight(o: { bundle: Pick<Bundle, 'room' | 'objects' | 'materials' | 'textures'>; out: string; work: string; assets: string; size?: number; threads?: number }) {
+  mkdirSync(o.work, { recursive: true }); const dir = mkdtempSync(join(o.work, 'light-')), job = join(dir, 'job.json'), scene = join(dir, 'scene.bin'), size = o.size ?? LIGHT.size, { position, target, fov } = o.bundle.room.cameras[0]
+  try {
+    writeFileSync(job, JSON.stringify({ bundle: o.bundle, shot: { position, target, fov, width: size, height: size, time: 0, maxTexture: 128, bake: true } satisfies Shot, assets: o.assets })); await node('./prepare.ts', [job, scene], ['--max-semi-space-size=2', '--optimize-for-size']); rmSync(job)
+    return JSON.parse(await node('./light.ts', [scene, o.out, String(LIGHT.passes), String(LIGHT.limit), String(o.threads ?? 0), String(LIGHT.clean)], LEAN)) as { size: number; passes: number; noise: number; warnings: string[]; seconds: Record<string, number>; peakMB: number }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }

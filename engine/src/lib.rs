@@ -3,8 +3,8 @@
 //!
 //! The host fills numbered inputs, then runs jobs. A job is a number of equal
 //! pieces; every thread calls `work()` and takes pieces until none are left.
-mod bvh; mod cache; mod effects; mod math; mod post; mod scene; mod sky; mod texture; mod trace;
-use math::*; use post::*; use scene::Scene; use std::{mem::take, sync::atomic::{AtomicUsize, Ordering::*}}; use texture::*;
+mod bake; mod bvh; mod cache; mod effects; mod math; mod post; mod scene; mod sky; mod texture; mod trace;
+use bake::Bake; use math::*; use post::*; use scene::Scene; use std::{mem::take, sync::atomic::{AtomicUsize, Ordering::*}}; use texture::*;
 
 struct Tex { size: usize, over: usize, aspect: f32, strength: f32, from: usize, to: usize }
 #[derive(Default)]
@@ -17,6 +17,8 @@ struct State {
     /// Rays each pixel has had, and whether it is clean enough to leave alone.
     count: Vec<u16>, rest: Vec<bool>,
     temp: Vec<(V3, V3)>, var: Vec<f32>, pic: Option<Pic>, glow: Option<Pic>, soft: Option<Pic>, out: Vec<[u8; 4]>,
+    /// Set when surfaces are lit for a viewer instead of taking a picture.
+    bake: Option<Bake>, passes: u16,
 }
 static mut STATE: Option<State> = None;
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -29,8 +31,9 @@ fn own_floats(v: Vec<u32>) -> Vec<f32> { let mut v = std::mem::ManuallyDrop::new
 /// Room for a thread's own stack.
 #[no_mangle] pub extern "C" fn reserve(bytes: usize) -> *mut u8 { let mut v = vec![0u128; bytes / 16 + 1]; let p = v.as_mut_ptr() as *mut u8; std::mem::forget(v); p }
 /// Inputs: 0 params, 1 positions, 2 normals, 3 uv, 4 indices, 5 material of each triangle, 6 materials, 7 lamps, 8 portals,
-/// 9 texture list, 10 texture layers, 11 picture list, 12 picture bytes, 13 volumes, 14 particle systems, 15 particle ids, 16 lift of each corner.
-#[no_mangle] pub extern "C" fn input(slot: usize, words: usize) -> *mut u32 { let s = state(); if s.input.len() < 17 { s.input.resize_with(17, Vec::new) } s.input[slot] = vec![0; words]; s.input[slot].as_mut_ptr() }
+/// 9 texture list, 10 texture layers, 11 picture list, 12 picture bytes, 13 volumes, 14 particle systems, 15 particle ids, 16 lift of each corner,
+/// 17 place of each corner in the lightmap; without it a picture is taken.
+#[no_mangle] pub extern "C" fn input(slot: usize, words: usize) -> *mut u32 { let s = state(); if s.input.len() < 18 { s.input.resize_with(18, Vec::new) } s.input[slot] = vec![0; words]; s.input[slot].as_mut_ptr() }
 /// Reads the texture list and reserves room for the pictures.
 #[no_mangle] pub extern "C" fn plan() -> usize {
     let s = state(); s.params = own_floats(take(&mut s.input[0])); s.plan = floats(&s.input[9]).chunks_exact(6).map(|t| Tex { size: t[0] as usize, over: t[1] as usize, aspect: t[2], strength: t[3], from: t[4] as usize, to: t[5] as usize }).collect(); s.tex = s.plan.iter().map(|t| Texture::empty(t.size)).collect(); s.plan.iter().map(|t| t.size).sum()
@@ -38,11 +41,13 @@ fn own_floats(v: Vec<u32>) -> Vec<f32> { let mut v = std::mem::ManuallyDrop::new
 #[no_mangle] pub extern "C" fn build() -> usize {
     let s = state(); for t in &mut s.tex { t.finish() } for k in 9..13 { s.input[k] = vec![] } let mats = take(&mut s.input[5]).into_iter().map(|m| m as u16).collect();
     let scene = Scene::new(own_floats(take(&mut s.input[1])), own_floats(take(&mut s.input[2])), own_floats(take(&mut s.input[3])), own_floats(take(&mut s.input[16])), take(&mut s.input[4]), mats, floats(&s.input[6]), floats(&s.input[7]), floats(&s.input[8]), take(&mut s.tex), &s.params);
-    let n = scene.w * scene.h; s.diffuse = vec![ZERO; n]; s.albedo = vec![[0; 4]; n]; s.gloss = vec![ZERO; n]; s.direct = vec![ZERO; n]; s.facing = vec![[0; 4]; n]; s.depth = vec![0.; n]; s.second = vec![0.; n]; s.count = vec![0; n]; s.rest = vec![false; n];
+    let n = scene.w * scene.h; let uv = take(&mut s.input[17]);
+    if !uv.is_empty() { let k = Bake::new(&scene, floats(&uv), scene.w, s.params[90]); drop(uv); s.diffuse = vec![ZERO; n]; s.gloss = vec![ZERO; n]; s.second = vec![0.; n]; s.count = vec![0; n]; s.rest = vec![false; n]; s.bake = Some(k); let t = scene.tri_mat.len(); s.scene = Some(scene); return t }
+    s.diffuse = vec![ZERO; n]; s.albedo = vec![[0; 4]; n]; s.gloss = vec![ZERO; n]; s.direct = vec![ZERO; n]; s.facing = vec![[0; 4]; n]; s.depth = vec![0.; n]; s.second = vec![0.; n]; s.count = vec![0; n]; s.rest = vec![false; n];
     s.amb = scene.average(3) * 0.45 + scene.fill; let t = scene.tri_mat.len(); s.scene = Some(scene); t
 }
 /// Jobs: 0 paint textures, 1 one more ray per pixel, 2 prepare cleaning, 3 clean (arg = step), 4 put together, 5 develop,
-/// 6 leave clean pixels alone (arg = noise that is good enough).
+/// 6 leave clean pixels alone (arg = noise that is good enough). For lightmaps: 7 one more ray, 8 average, 9 clean (arg = step), 10 pack.
 #[no_mangle] pub extern "C" fn start(job: u32, arg: f32) -> usize {
     let s = state(); s.job = job; s.arg = arg; let h = s.scene.as_ref().map_or(0, |c| c.h); let n = h * s.scene.as_ref().map_or(0, |c| c.w);
     match job {
@@ -50,6 +55,9 @@ fn own_floats(v: Vec<u32>) -> Vec<f32> { let mut v = std::mem::ManuallyDrop::new
         3 => for (i, t) in s.temp.iter().enumerate() { s.diffuse[i] = t.0; s.gloss[i] = t.1 }
         4 => { for (i, t) in s.temp.iter().enumerate() { s.diffuse[i] = t.0; s.gloss[i] = t.1 } s.temp = vec![]; let c = s.scene.as_ref().unwrap(); s.pic = Some(Pic::new(c.w, c.h)) }
         5 => { s.diffuse = vec![]; s.gloss = vec![]; let g = &s.params[72..]; s.glow = if g[6] > 0. { Some(bloom(s.pic.as_ref().unwrap(), g[8] / g[0], g[7])) } else { None }; s.soft = if g[11] > 0. || g[12] > 0. { Some(soften(s.pic.as_ref().unwrap())) } else { None }; s.out = vec![[0; 4]; n] }
+        7 => s.passes += 1,
+        8 => { s.temp = vec![(ZERO, ZERO); n]; s.second = vec![]; s.rest = vec![] }
+        9 | 10 => { for (i, t) in s.temp.iter().enumerate() { s.diffuse[i] = t.0; s.gloss[i] = t.1 } if job == 10 { s.temp = vec![]; s.out = vec![[0; 4]; n * 2] } }
         _ => {}
     }
     s.n = if job == 0 { s.plan.iter().map(|t| t.size).sum() } else { h }; NEXT.store(0, SeqCst); s.n
@@ -59,7 +67,7 @@ fn own_floats(v: Vec<u32>) -> Vec<f32> { let mut v = std::mem::ManuallyDrop::new
 #[no_mangle] pub extern "C" fn noise() -> f32 { let s = state(); let mut t = 0.; for i in 0..s.second.len() { t += spread(s, i).sqrt() } t / s.second.len().max(1) as f32 }
 #[no_mangle] pub extern "C" fn busy() -> f32 { let s = state(); s.rest.iter().filter(|r| !**r).count() as f32 / s.rest.len().max(1) as f32 }
 /// Squared error of a pixel's average as it shows in the picture (0-1): the variance times the squared slope of a simple tone curve.
-fn spread(s: &State, i: usize) -> f32 { let k = s.count[i].max(1) as f32; let m = (s.diffuse[i] + s.gloss[i]).lum() / k; let e = s.params[72]; let q = 1. / (1. + m * e); let d = e * q * q * (m * e * q + 0.01).powf(-0.545) / 2.2; (s.second[i] / k - m * m).max(0.) / (k - 1.).max(1.) * d * d }
+fn spread(s: &State, i: usize) -> f32 { let k = s.count[i].max(1) as f32; let (m, e) = if s.bake.is_some() { (s.diffuse[i].lum() / k, s.params[72] * 0.16) } else { ((s.diffuse[i] + s.gloss[i]).lum() / k, s.params[72]) }; let q = 1. / (1. + m * e); let d = e * q * q * (m * e * q + 0.01).powf(-0.545) / 2.2; (s.second[i] / k - m * m).max(0.) / (k - 1.).max(1.) * d * d }
 /// A pixel may rest when its surroundings are clean too: a few lucky rays do not prove much.
 fn settle(s: &mut State, y: usize) {
     let (w, h) = { let c = s.scene.as_ref().unwrap(); (c.w, c.h) }; let (a, b) = (y.saturating_sub(3), (y + 4).min(h)); let col = |x: usize| { let mut t = 0.; for j in a..b { t += spread(s, j * w + x) } t };
@@ -68,7 +76,7 @@ fn settle(s: &mut State, y: usize) {
     s.rest[y * w..(y + 1) * w].copy_from_slice(&row)
 }
 #[no_mangle] pub extern "C" fn work() -> usize {
-    let mut done = 0; loop { let s = state(); let i = NEXT.fetch_add(1, Relaxed); if i >= s.n { return done } done += 1; match s.job { 0 => paint(s, i), 1 => trace(s, i), 2 => prepare(s, i), 3 => clean(s, i), 4 => combine(s, i), 6 => settle(s, i), _ => { let p = s.pic.as_ref().unwrap(); for x in 0..p.w { s.out[(p.h - 1 - i) * p.w + x] = develop(p.px[i * p.w + x], &s.glow, &s.soft, x, i, p.w, p.h, &s.params[72..]) } } } }
+    let mut done = 0; loop { let s = state(); let i = NEXT.fetch_add(1, Relaxed); if i >= s.n { return done } done += 1; match s.job { 0 => paint(s, i), 1 => trace(s, i), 2 => prepare(s, i), 3 => clean(s, i), 4 => combine(s, i), 6 => settle(s, i), 7 => bake::row(s, i), 8 => bake::gather(s, i), 9 => bake::clean(s, i), 10 => bake::pack(s, i), _ => { let p = s.pic.as_ref().unwrap(); for x in 0..p.w { s.out[(p.h - 1 - i) * p.w + x] = develop(p.px[i * p.w + x], &s.glow, &s.soft, x, i, p.w, p.h, &s.params[72..]) } } } }
 }
 fn paint(s: &mut State, mut i: usize) {
     let mut k = 0; while i >= s.plan[k].size { i -= s.plan[k].size; k += 1 } let t = &s.plan[k]; let raw = unsafe { std::slice::from_raw_parts(s.input[12].as_ptr() as *const u8, s.input[12].len() * 4) };
