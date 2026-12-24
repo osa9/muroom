@@ -155,4 +155,14 @@ export function roomRefs(r: RoomDoc, out: Refs) {
   for (const w of l.walls) { m(w.material); m(w.outerMaterial); m(w.edgeMaterial); m(w.wainscot?.material); for (const o of w.openings) { m(o.frameMaterial); m(o.pane) } }
   for (const p of r.placements) { out.objects.add(p.object); for (const u of Object.values(p.materials ?? {})) m(u) }
 }
+/** Copies with every reference to the library passed through `to`; used when things from another room get other ids here. */
+export type Rename = { objects: (id: string) => string; materials: (id: string) => string; textures: (id: string) => string }
+export const renameMaterial = <U extends MaterialUse | null | undefined>(use: U, to: Rename): U => !use ? use : typeof use === 'string' ? to.materials(use) as U : { ...use as object, ...(use.base ? { base: to.materials(use.base) } : {}), ...(use.texture ? { texture: to.textures(use.texture) } : {}) } as U
+export const renameObject = (o: ObjectDoc, to: Rename): ObjectDoc => ({ ...o, layers: o.layers.map(l => l.type === 'mesh' ? { ...l, material: renameMaterial(l.material as MaterialUse, to) } : l) }) as ObjectDoc
+export function renameRoom(doc: RoomDoc, to: Rename): RoomDoc {
+  const r = structuredClone(doc), l = r.layout, m = <K extends string>(o: { [k in K]?: unknown } | null | undefined, ...keys: K[]) => { for (const k of keys) if (o?.[k]) o[k] = renameMaterial(o[k] as MaterialUse, to) }
+  m(l.floor, 'material', 'edgeMaterial'); l.floor.zones.forEach(z => m(z, 'material')); m(l.ceiling, 'material'); m(l.baseboard, 'material')
+  for (const w of l.walls) { m(w, 'material', 'outerMaterial', 'edgeMaterial'); m(w.wainscot, 'material'); for (const o of w.openings) m(o, 'frameMaterial', 'pane') }
+  for (const p of r.placements) { p.object = to.objects(p.object); if (p.materials) m(p.materials as Record<string, unknown>, ...Object.keys(p.materials)) } return r
+}
 export type { Bundle }

@@ -38,6 +38,10 @@ publish ── render/light.ts   light of every surface -> light.png, dir.png, a
 
 **Old rooms stay as they were.** A room remembers the number of the viewer it was made for, and old viewers stay on the site.
 
-**Writing.** A key is made on first use of an invitation code and stored as a hash; deleting its row revokes it. A room is announced with a list of files, sizes and hashes; R2 checks every file against its hash; only when all are there does the new version show. Addresses are random, unlisted and marked noindex; files are cached only by the visitor's browser, so unpublishing takes effect at once.
+**Forking.** `fork` reads the same files as the viewer, checks everything like hand-written input, gives clashing ids new names, and remembers the origin. The site shows a link to it as long as it is online.
 
-**Setting it up.** `node site/build.ts`, then with wrangler in `site/`: create the bucket and the database, `d1 execute muroom --remote --file schema.sql`, `secret put INVITE`, `deploy`.
+**Writing.** Anyone may publish. A key is made the first time and stored as a hash; deleting its row revokes it. Limits per key, per address and for the whole site keep usage inside what is free; unfinished rooms go after a day. A room is announced with a list of files, sizes and hashes; R2 checks every file against its hash; only when all are there does the new version show. Addresses are random, unlisted and marked noindex; files are cached only by the visitor's browser, so unpublishing takes effect at once.
+
+**Setting it up.** `node site/build.ts`, then with wrangler in `site/`: create the bucket and the database, `d1 execute muroom --remote --file schema.sql`, `deploy`.
+
+**Taking a room down** (for whoever runs the site): `d1 execute muroom --remote --command "UPDATE rooms SET next = COALESCE(files, next), files = NULL, updated = 0 WHERE id = '<id>'"`. The page is gone at once; its files are deleted when the next room is announced. Its Muse could publish it again; to stop that, do this for all rooms of its `owner` and set that key's `hash` in `keys` to something else.

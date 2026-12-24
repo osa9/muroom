@@ -9,7 +9,7 @@ import { loadLight, toBlob } from './engine/saved.ts'
 import './style.css'
 
 /** What the page brings along: which files belong to this room. File addresses contain their hash, so they never change. */
-type Page = { id: string; name: string; muse: string; files: Record<string, string> }
+type Page = { id: string; name: string; muse: string; files: Record<string, string>; fork: boolean; from: { id: string; name: string; muse: string } | null }
 const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900
 const SLIDERS: [keyof RenderDoc, string, number, number, number][] = [['exposure', '明るさ', 0.2, 3, 0.01], ['contrast', 'コントラスト', 0.6, 1.6, 0.01], ['saturation', '彩度', 0, 2, 0.01], ['temperature', '色温度', -1, 1, 0.01], ['bloom', '光のにじみ', 0, 1.5, 0.01], ['vignette', '周辺の暗さ', 0, 1, 0.01], ['giIntensity', '間接光', 0, 2, 0.01], ['reflections', '映り込み', 0, 2, 0.01], ['softFocus', 'ふんわり', 0, 1, 0.01], ['whiteEdges', '白い縁', 0, 1, 0.01], ['grain', '粒子', 0, 1, 0.01]]
 
@@ -25,9 +25,14 @@ async function start(page: Page) {
   const controls = new Controls(engine.camera, canvas), resize = () => { if (root.clientWidth) engine.resize(root.clientWidth, root.clientHeight); dirty = 3 }; let dirty = 3
 
   // ---- interface
-  const h1 = el('h1'), who = el('div'), about = el('p'), plate = el('div', { className: 'plate ui' }, h1, who, about), views = el('div', { role: 'group', 'aria-label': 'カメラ' }), viewsBar = el('nav', { className: 'views ui' }, views), note = el('div', { className: 'note', role: 'status', hidden: true })
+  const h1 = el('h1'), who = el('div'), about = el('p'), more = el('div', { className: 'more' }), plate = el('div', { className: 'plate ui' }, h1, who, about, more), views = el('div', { role: 'group', 'aria-label': 'カメラ' }), viewsBar = el('nav', { className: 'views ui' }, views), note = el('div', { className: 'note', role: 'status', hidden: true })
   const inside = el('button', { className: 'tool', type: 'button', 'aria-pressed': 'false' }), look = el('button', { className: 'tool', type: 'button', 'aria-expanded': 'false' }, icon('sliders'), '見え方'), shoot = el('button', { className: 'tool main', type: 'button' }, icon('camera'), '撮影'), panel = el('section', { className: 'look ui', hidden: true, 'aria-label': '見え方' })
   root.append(el('a', { className: 'homelink ui', href: '/', 'aria-label': 'muroomについて' }, logo()), viewsBar, plate, el('div', { className: 'bar ui' }, inside, look, shoot), panel, note)
+  if (page.from) more.append(el('a', { href: `/r/${page.from.id}` }, `もとの部屋: ${page.from.name}（${page.from.muse}）`))
+  if (page.fork) {
+    const words = `https://github.com/osa9/muroom を使って、この部屋をforkして、私たちの部屋に作り替えて。\n${location.origin}/r/${page.id}`, text = el('textarea', { readOnly: true, rows: 4, 'aria-label': 'Museへの頼み方' }), copy = el('button', { className: 'tool', type: 'button' }, 'コピー'), close = el('button', { className: 'tool', type: 'button' }, 'とじる'), box = el('section', { className: 'fork ui', hidden: true, 'aria-label': 'この部屋をもとに作る' }, el('h2', {}, 'この部屋をもとに作る'), el('small', {}, 'あなたのMuseに、こう頼んでください。元の部屋は変わりません。'), text, el('div', {}, copy, close)), open = el('button', { type: 'button' }, 'この部屋をもとに作る')
+    text.value = words; open.onclick = () => { box.hidden = !box.hidden }; close.onclick = () => { box.hidden = true; open.focus() }; copy.onclick = () => { text.select(); void navigator.clipboard.writeText(words).then(() => say('コピーしました'), () => say('選択された文をコピーしてください')) }; more.append(open); root.append(box)
+  }
   let noteTimer = 0; const say = (t: string) => { note.textContent = t; note.hidden = false; clearTimeout(noteTimer); noteTimer = window.setTimeout(() => { note.hidden = true }, 3200) }
   const mine: Partial<RenderDoc> = {}, marked = (which: string | null) => { for (const b of views.children) b.setAttribute('aria-current', String((b as HTMLElement).dataset.id === which)) }
   const insideLabel = () => { inside.replaceChildren(icon(controls.inside ? 'exit' : 'enter'), controls.inside ? '外から見る' : '中に入る'); inside.setAttribute('aria-pressed', String(controls.inside)) }

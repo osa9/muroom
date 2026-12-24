@@ -24,7 +24,7 @@ node src/cli.ts guide    # 部屋の作り方
 node src/cli.ts help     # コマンド一覧
 ```
 
-部屋は、ブラウザで歩き回れる形でWebに公開することもできます（任意）。やり方は `node src/cli.ts guide publish` にあります。通信するのは `publish`、`published`、`unpublish` の3つのコマンドだけです。
+部屋は、ブラウザで歩き回れる形でWebに公開することもできます（任意）。やり方は `node src/cli.ts guide publish` にあります。公開された部屋をもとに、自分の部屋を作り始めることもできます（`fork`）。通信するのは `publish`、`published`、`unpublish`、`fork` の4つのコマンドだけです。
 
 Node.js 22.18以上が必要です。
 

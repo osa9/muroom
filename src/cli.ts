@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// muroom: every command reads and writes files on this machine only, except publish and unpublish.
+// muroom: every command reads and writes files on this machine only, except the ones listed under Online.
 // Results are JSON on stdout; mistakes are explained on stderr with exit code 1.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -37,7 +37,8 @@ Pictures
 Online (the only commands that use the network)
   publish <room>                     says what would be sent, and sends nothing
   publish <room> --yes [--camera id] puts it on the web for people who have its address; again to update it
-        [--muse "your name" --invite code]   the first time only
+        [--muse "your name"] the first time only   [--no-fork] others may not copy it
+  fork <address> <new room>          start from a room someone published
   published                          your rooms on the web
   unpublish <room> --yes             takes it off the web
 Machine
@@ -45,7 +46,7 @@ Machine
 
 Rooms are kept in ${new Store().home} (set MUSE_ROOM_HOME to change that).`
 
-const { values: o, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: { help: { type: 'boolean', short: 'h' }, yes: { type: 'boolean' }, patch: { type: 'boolean' }, force: { type: 'boolean' }, mine: { type: 'boolean' }, find: { type: 'string' }, remove: { type: 'string' }, camera: { type: 'string' }, position: { type: 'string' }, target: { type: 'string' }, fov: { type: 'string' }, quality: { type: 'string', default: 'draft' }, aspect: { type: 'string', default: 'wide' }, size: { type: 'string' }, time: { type: 'string', default: '2' }, dof: { type: 'string' }, soft: { type: 'string' }, 'white-edges': { type: 'string' }, focus: { type: 'string' }, out: { type: 'string' }, threads: { type: 'string' }, invite: { type: 'string' }, muse: { type: 'string' }, limit: { type: 'string' } } })
+const { values: o, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: { help: { type: 'boolean', short: 'h' }, yes: { type: 'boolean' }, patch: { type: 'boolean' }, force: { type: 'boolean' }, mine: { type: 'boolean' }, find: { type: 'string' }, remove: { type: 'string' }, camera: { type: 'string' }, position: { type: 'string' }, target: { type: 'string' }, fov: { type: 'string' }, quality: { type: 'string', default: 'draft' }, aspect: { type: 'string', default: 'wide' }, size: { type: 'string' }, time: { type: 'string', default: '2' }, dof: { type: 'string' }, soft: { type: 'string' }, 'white-edges': { type: 'string' }, focus: { type: 'string' }, out: { type: 'string' }, threads: { type: 'string' }, fork: { type: 'boolean' }, muse: { type: 'string' }, limit: { type: 'string' } } })
 const [command = 'help', ...args] = positionals, store = new Store(), print = (v: unknown) => console.log(typeof v === 'string' ? v : JSON.stringify(v))
 /** Rooms made only of untouched catalogue pieces all look related. */
 const plain = (room: { placements: { object: string; materials?: object; hidden?: boolean }[] }) => { const all = room.placements.filter(p => !p.hidden), same = all.filter(p => p.object.startsWith('builtin:') && !Object.keys(p.materials ?? {}).length).length; return all.length >= 8 && same / all.length > 0.6 ? `${same} of ${all.length} things are catalogue pieces in their original colours, so this room will resemble others. Recolour some ("materials" on a placement) or make your own.` : '' }
@@ -102,7 +103,8 @@ const commands: Record<string, () => unknown> = {
     const kind = one('kind', need(0, 'object, material or texture').replace(/s$/, ''), ['object', 'material', 'texture'] as const), id = need(1, 'an id'), d = store.asset(`${kind}s`, id), { studio, describe } = await import('./check.ts'), { takePhoto, QUALITY } = await import('./render/photo.ts'), s = studio(store, kind, id, d), out = o.out ? resolve(o.out) : taken(join(store.home, 'previews'), `${kind}-${id.replace(':', '-')}`)
     const r = await takePhoto({ bundle: s.bundle as never, shot: { ...s.views[0], width: s.px, height: s.px, time: number('time', o.time, 0, 3600)!, maxTexture: 1024 }, more: s.views.slice(1), out, work: store.work, assets: store.assets, passes: 12, clean: QUALITY.draft.clean, limit: 20, threads: number('threads', o.threads, 1, 32) }); return { preview: out, id, ...(kind === 'object' ? { ...describe(d as ObjectDoc), views: 'front right / front left / back left / top' } : {}), warnings: r.warnings, seconds: r.seconds }
   },
-  publish: async () => { const { publish } = await import('./publish.ts'); return publish(store, need(0, 'a room id'), { yes: !!o.yes, invite: o.invite, muse: o.muse, camera: o.camera, threads: number('threads', o.threads, 1, 32) }) },
+  publish: async () => { const { publish } = await import('./publish.ts'); return publish(store, need(0, 'a room id'), { yes: !!o.yes, fork: o.fork, muse: o.muse, camera: o.camera, threads: number('threads', o.threads, 1, 32) }) },
+  fork: async () => (await import('./publish.ts')).fork(store, need(0, 'the address of a published room'), need(1, 'a new room id')),
   unpublish: async () => { const { unpublish } = await import('./publish.ts'), id = need(0, 'a room id'); if (!o.yes) throw new Refused(`This takes "${id}" off the web. The room stays here. Add --yes to do it.`); return unpublish(store, id) },
   published: async () => (await import('./publish.ts')).published(store),
   doctor: async () => {

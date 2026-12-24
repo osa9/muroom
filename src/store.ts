@@ -5,11 +5,12 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { assetId, issues, material, object, patch, roomDoc, roomId, texture, type Bundle, type MaterialDoc, type ObjectDoc, type RoomDoc, type TextureDoc } from './core/schema.ts'
-import { MATERIALS, materialRefs, noRefs, objectRefs, roomRefs, TEXTURES, type Refs } from './core/library.ts'
+import { MATERIALS, materialRefs, noRefs, objectRefs, renameMaterial, renameObject, renameRoom, roomRefs, TEXTURES, type Refs } from './core/library.ts'
 import { BUILTIN_OBJECTS } from './core/objects.ts'
 
 /** A mistake in what was asked for; shown as it is, without a stack. */
 export class Refused extends Error {}
+export type Origin = { site: string; id: string; name: string; muse: string }
 export type Kind = 'textures' | 'materials' | 'objects'
 export const KINDS: Kind[] = ['textures', 'materials', 'objects']
 const SHAPES = { textures: texture, materials: material, objects: object }, BUILTIN: Record<Kind, Record<string, unknown>> = { textures: TEXTURES, materials: MATERIALS, objects: BUILTIN_OBJECTS }
@@ -65,7 +66,26 @@ export class Store {
   private parse(raw: unknown) { const p = roomDoc.safeParse(raw); if (!p.success) throw new Refused('Nothing was saved. Fix these and try again:\n' + issues(p.error)); const refs = noRefs(); roomRefs(p.data, refs); const miss = this.missing(refs, (k, i) => !!this.entry(k, i)); if (miss.length) throw new Refused('Nothing was saved: ' + miss.slice(0, 10).join('; ')); return p.data }
   create(id: string, raw: unknown = {}) { const d = this.dir(id); if (existsSync(join(d, 'room.json'))) throw new Refused(`There already is a room called "${id}".`); const doc = this.parse(patch({ layout: { walls: [{ id: 'north', side: 'north' }, { id: 'west', side: 'west' }] } }, raw)); mkdirSync(d, { recursive: true }); write(join(d, 'room.json'), { revision: 1, doc }); return this.room(id) }
   edit(id: string, change: unknown) { const r = this.room(id), doc = this.parse(patch(r.doc, change)); write(join(this.dir(id), 'room.json'), { revision: r.revision + 1, doc }); return this.room(id) }
-  copy(id: string, to: string) { return this.create(to, this.room(id).doc) }
+  copy(id: string, to: string) { const r = this.create(to, this.room(id).doc), o = this.origin(id); if (o) write(join(this.dir(to), 'origin.json'), o); return r }
+  /** The published room this one was forked from. */
+  origin(id: string) { return read(join(this.dir(id), 'origin.json')) as Origin | undefined }
+  /** Makes a room out of someone else's. Everything is checked as if it were typed in here, and nothing of one's own is replaced: what has a taken id gets another one. */
+  adopt(to: string, b: Pick<Bundle, 'room' | 'objects' | 'materials' | 'textures'>, origin: Origin) {
+    if (existsSync(join(this.dir(to), 'room.json'))) throw new Refused(`There already is a room called "${to}".`)
+    const room = roomDoc.safeParse(b.room); if (!room.success) throw new Refused('That room cannot be used with this version of muroom:\n' + issues(room.error))
+    const names: Record<Kind, Map<string, string>> = { objects: new Map(), materials: new Map(), textures: new Map() }, input: Record<Kind, Record<string, unknown>> = { objects: Object.create(null), materials: Object.create(null), textures: Object.create(null) }, renamed: string[] = []
+    const name = (k: Kind) => (id: string) => names[k].get(id) ?? id, all = { objects: name('objects'), materials: name('materials'), textures: name('textures') }
+    const based = (id: string, seen = new Set<string>()): string[] => { const m = b.materials?.[id]; if (!m || seen.has(id)) return []; seen.add(id); return [...(m.base ? based(m.base, seen) : []), id] }
+    for (const kind of KINDS) for (const id of kind === 'materials' ? new Set(Object.keys(b.materials ?? {}).flatMap(i => based(i))) : Object.keys(b[kind] ?? {})) { // each may refer to the ones before: textures, materials after what they are based on, objects
+      const raw: unknown = b[kind][id]
+      if (id.startsWith('builtin:') && this.entry(kind, id)) continue
+      const p = SHAPES[kind].safeParse(raw); if (!p.success) throw new Refused(`That room's ${kind.slice(0, -1)} "${id}" cannot be used with this version of muroom:\n${issues(p.error)}`)
+      const doc = kind === 'textures' ? p.data : kind === 'materials' ? renameMaterial(p.data as MaterialDoc, all) : renameObject(p.data as ObjectDoc, all), base = id.replace(/^builtin:/, ''); let as = base
+      for (let n = 2; input[kind][as] || (this.entry(kind, as) && JSON.stringify(this.entry(kind, as)) !== JSON.stringify(SHAPES[kind].parse(doc))); n++) as = `${base.slice(0, 58)}-${n}`
+      names[kind].set(id, as); if (as !== base) renamed.push(`${base} -> ${as}`); if (!this.entry(kind, as)) input[kind][as] = doc
+    }
+    if (KINDS.some(k => Object.keys(input[k]).length)) this.save(input); const r = this.create(to, renameRoom(room.data, all)); write(join(this.dir(to), 'origin.json'), origin); return { room: r.id, added: Object.fromEntries(KINDS.map(k => [k, Object.keys(input[k])])), renamed }
+  }
   delete(id: string) { this.room(id); rmSync(this.dir(id), { recursive: true }) }
   bundle(id: string): Bundle {
     const r = this.room(id), refs = this.closure(r.doc), pick = <D>(k: Kind) => Object.fromEntries([...refs[k]].filter(i => k === 'objects' || !i.startsWith('builtin:')).sort().flatMap(i => { const d = this.entry(k, i); return d ? [[i, d as D]] : [] })) as Record<string, D>
