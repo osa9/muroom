@@ -28,7 +28,7 @@ async function start(page: Page) {
   // ---- interface
   const title = el('h1'), plate = el('div', { className: 'plate ui' }, title, el('div', { className: 'by' }, icon('muse'), page.muse)), views = el('nav', { className: 'views ui', 'aria-label': 'カメラ' }), note = el('div', { className: 'note', role: 'status', hidden: true })
   const inside = round('inside', '中に入る'), look = round('sliders', '調整'), shoot = round('camera', '写真', 'big'), share = round('share', '共有'), copy = page.fork ? round('house', 'この部屋をもとに作る') : null, panel = el('section', { className: 'card look ui', hidden: true, 'aria-label': '調整' }), ask = el('section', { className: 'card ask ui', hidden: true, 'aria-label': 'この部屋をもとに作る' })
-  root.append(plate, views, el('div', { className: 'corner ui' }, share, copy), el('div', { className: 'bar ui' }, inside, shoot, look), panel, ask, note)
+  root.append(plate, views, el('div', { className: 'corner ui' }, copy, share), el('div', { className: 'bar ui' }, inside, shoot, look), panel, ask, note)
   const show = (which: HTMLElement | null) => { for (const [card, button] of [[panel, look], [ask, copy]] as const) { card.hidden = card !== which || !card.hidden; button?.setAttribute('aria-expanded', String(!card.hidden)) } }
   const done = (b: HTMLElement, was: string) => { b.replaceChildren(icon('check')); setTimeout(() => b.replaceChildren(icon(was)), 1600) }
   share.onclick = () => { const url = `${location.origin}/r/${page.id}`; if (phone && navigator.share) void navigator.share({ title: page.name, url }).catch(() => {}); else void navigator.clipboard.writeText(url).then(() => { done(share, 'share'); say('リンクをコピーしました') }, () => say(url)) }
