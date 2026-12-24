@@ -25,7 +25,7 @@ svg { width: 1.5em; height: 1.5em; flex: none; stroke: currentColor; stroke-widt
 
 /* round picture buttons */
 .round { position: relative; width: 50px; height: 50px; border-radius: 50%; background: var(--cream); color: var(--ink); display: inline-grid; place-items: center; flex: none; box-shadow: 0 3px 0 #d9c3a5, 0 6px 16px #0005; transition: transform .15s, box-shadow .15s; }
-.round svg { width: 31px; height: 31px; } .round.big { width: 64px; height: 64px; background: var(--coral); box-shadow: 0 3px 0 #bf5f52, 0 6px 16px #0005; } .round.big svg { width: 40px; height: 40px; }
+.round svg { width: 31px; height: 31px; } .bar .round:first-child svg { width: 40px; height: 40px; } .round.big { width: 64px; height: 64px; background: var(--coral); box-shadow: 0 3px 0 #bf5f52, 0 6px 16px #0005; } .round.big svg { width: 40px; height: 40px; }
 .round:active { transform: translateY(3px); box-shadow: 0 0 0 #d9c3a5, 0 2px 8px #0005; } .round[aria-expanded=true], .round[aria-pressed=true] { background: var(--honey); box-shadow: 0 3px 0 #c98f36, 0 6px 16px #0005; }
 .bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(20px, env(safe-area-inset-bottom)); display: flex; gap: 18px; align-items: center; }
 .corner { position: absolute; right: max(18px, env(safe-area-inset-right)); top: max(16px, env(safe-area-inset-top)); display: flex; gap: 10px; } .corner .round { width: 44px; height: 44px; } .corner .round svg { width: 27px; height: 27px; }
