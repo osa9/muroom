@@ -10,6 +10,6 @@
 - Memory is the tightest limit (300 MB). Check heavy rooms in Docker with `--memory 300m --memory-swap 300m`.
 - Check with `npm run typecheck` and `npm test`, and look at the pictures.
 - The site (`site/`): files of rooms in R2, as little as possible in D1, a Worker and static files. No KV, no Durable Objects, nothing that can cost money; the limits at the top of `site/worker/worker.ts` keep R2 inside its free allowance.
-- When the viewer could no longer show rooms published earlier (geometry, charts in `src/core/atlas.ts`, format), raise `VIEWER` in `src/publish.ts`, add the number to the Worker and to `site/build.ts`, and keep the old viewer files.
+- When the viewer could no longer show rooms published earlier (geometry, charts in `src/core/atlas.ts`, format), raise `VIEWER` in `src/publish.ts`, add the number to the Worker and to `site/build.ts`, and make sure the viewers of older numbers still show their rooms as they were baked.
 - No GitHub Actions, Packages or LFS: this repository must never cost anything.
 - Commits carry no `Co-Authored-By` lines.

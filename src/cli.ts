@@ -14,6 +14,8 @@ Run in the muroom folder: node src/cli.ts <command>
 Rooms
   ideas [number]                     dice: place, shape, view, light, colours; a way out of the usual room
   new <room> [file|-|json]           create a room (default 5 x 5 m, two walls)
+  shape <name|points> [--size WxD] [--height h]   the layout of a room that is not a rectangle: L, T, U, plus, cut, wedge,
+                                     hexagon, octagon, round, tunnel, attic, or "[[x,z],...]"; pass it to new or edit
   rooms                              list rooms
   show <room> [section]              layout lights environment render cameras placements
   edit <room> <file|-|json>          change any part (merge patch, lists by id)
@@ -46,7 +48,7 @@ Machine
 
 Rooms are kept in ${new Store().home} (set MUSE_ROOM_HOME to change that).`
 
-const { values: o, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: { help: { type: 'boolean', short: 'h' }, yes: { type: 'boolean' }, patch: { type: 'boolean' }, force: { type: 'boolean' }, mine: { type: 'boolean' }, find: { type: 'string' }, remove: { type: 'string' }, camera: { type: 'string' }, position: { type: 'string' }, target: { type: 'string' }, fov: { type: 'string' }, quality: { type: 'string', default: 'draft' }, aspect: { type: 'string', default: 'wide' }, size: { type: 'string' }, time: { type: 'string', default: '2' }, dof: { type: 'string' }, soft: { type: 'string' }, 'white-edges': { type: 'string' }, focus: { type: 'string' }, out: { type: 'string' }, threads: { type: 'string' }, fork: { type: 'boolean' }, muse: { type: 'string' }, limit: { type: 'string' } } })
+const { values: o, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: { help: { type: 'boolean', short: 'h' }, yes: { type: 'boolean' }, patch: { type: 'boolean' }, force: { type: 'boolean' }, mine: { type: 'boolean' }, find: { type: 'string' }, remove: { type: 'string' }, camera: { type: 'string' }, position: { type: 'string' }, target: { type: 'string' }, fov: { type: 'string' }, quality: { type: 'string', default: 'draft' }, aspect: { type: 'string', default: 'wide' }, size: { type: 'string' }, time: { type: 'string', default: '2' }, dof: { type: 'string' }, soft: { type: 'string' }, 'white-edges': { type: 'string' }, focus: { type: 'string' }, out: { type: 'string' }, threads: { type: 'string' }, fork: { type: 'boolean' }, height: { type: 'string' }, muse: { type: 'string' }, limit: { type: 'string' } } })
 const [command = 'help', ...args] = positionals, store = new Store(), print = (v: unknown) => console.log(typeof v === 'string' ? v : JSON.stringify(v))
 /** Rooms made only of untouched catalogue pieces all look related. */
 const plain = (room: { placements: { object: string; materials?: object; hidden?: boolean }[] }) => { const all = room.placements.filter(p => !p.hidden), same = all.filter(p => p.object.startsWith('builtin:') && !Object.keys(p.materials ?? {}).length).length; return all.length >= 8 && same / all.length > 0.6 ? `${same} of ${all.length} things are catalogue pieces in their original colours, so this room will resemble others. Recolour some ("materials" on a placement) or make your own.` : '' }
@@ -62,13 +64,19 @@ const commands: Record<string, () => unknown> = {
   help: () => HELP,
   guide: async () => { const { guide, TOPICS } = await import('./guide.ts'); return guide(one('topic', args[0] ?? 'start', TOPICS)) },
   ideas: async () => { const { idea } = await import('./ideas.ts'); return Array.from({ length: Math.max(1, Math.min(10, Number(args[0]) || 3)) }, () => JSON.stringify(idea())).join('\n') },
+  shape: async () => {
+    const { shaped, SHAPE_NAMES, views } = await import('./shapes.ts'), what = need(0, `a shape: ${SHAPE_NAMES.join(', ')}; or points like "[[-2,-2],[2,-2],[2,2],[-2,2]]"`), size = o.size === undefined ? undefined : /^([\d.]+)x([\d.]+)$/.exec(o.size)?.slice(1).map(Number) as [number, number] | undefined, height = o.height === undefined ? undefined : Number(o.height)
+    if ((o.size !== undefined && !size) || (height !== undefined && !(height > 0))) throw new Refused('--size is width x depth in metres, like 6x5; --height is metres'); const own = what.startsWith('['), points = own ? json(what) as unknown : what
+    if (own && !(Array.isArray(points) && points.length > 2 && points.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)))) throw new Refused('Give at least three points: "[[x,z],[x,z],[x,z]]", around the floor in order.')
+    const layout = shaped(points as string, size, height); if (!layout) throw new Refused(`No shape "${what}". There are: ${SHAPE_NAMES.join(', ')}`); return { layout, cameras: views(layout) }
+  },
   new: () => { const r = store.create(need(0, 'a room id'), args[1] ? json(args[1]) : {}); return { room: r.id, revision: r.revision, folder: store.dir(r.id) } },
   rooms: () => store.rooms().map(id => { const r = store.room(id); return { id, name: r.doc.name, revision: r.revision, updated: r.updated, placements: r.doc.placements.length } }),
   show: () => { const r = store.room(need(0, 'a room id')), s = args[1]; if (s && !(s in r.doc)) throw new Refused(`A room has: ${Object.keys(r.doc).join(', ')}.`); return { room: r.id, revision: r.revision, ...(s ? { [s]: r.doc[s as keyof typeof r.doc] } : r.doc) } },
   edit: () => { const p = json(need(1, 'a patch')) as Record<string, unknown>, r = store.edit(need(0, 'a room id'), p); return { room: r.id, revision: r.revision, changed: Object.fromEntries(Object.keys(p).filter(k => k in r.doc && k !== 'placements').map(k => [k, r.doc[k as keyof typeof r.doc]])) } },
   copy: () => { const r = store.copy(need(0, 'a room id'), need(1, 'a new room id')); return { room: r.id, folder: store.dir(r.id) } },
   delete: () => { const id = need(0, 'a room id'); store.room(id); if (!o.yes) throw new Refused(`This deletes "${id}" and its photos for good. Add --yes to do it.`); store.delete(id); return { deleted: id } },
-  check: async () => { const { inspect } = await import('./check.ts'), b = store.bundle(need(0, 'a room id')), r = inspect(b), { width, depth, height } = b.room.layout; return { size: { width, depth, height }, triangles: r.triangles, placements: r.placements, problems: r.problems.map(p => p.text), ...(plain(b.room) ? { note: plain(b.room) } : {}) } },
+  check: async () => { const { inspect } = await import('./check.ts'), b = store.bundle(need(0, 'a room id')), r = inspect(b), { width, depth, height } = b.room.layout; return { size: { width, depth, height }, triangles: r.triangles, placements: r.placements, problems: r.problems.map(p => p.text), ...(r.hints.length ? { hints: r.hints } : {}), ...(plain(b.room) ? { note: plain(b.room) } : {}) } },
   place: async () => {
     const id = need(0, 'a room id'), room = store.room(id), raw = args[1] ? json(args[1]) : [], list = (Array.isArray(raw) ? raw : [raw]) as (Partial<Placement> & { id: string; drop?: boolean })[], gone = o.remove?.split(',') ?? []; if (!list.length && !gone.length) throw new Refused('Nothing to place or remove.')
     const { settle, inspect } = await import('./check.ts'), { placement, issues } = await import('./core/schema.ts'), change: Record<string, unknown> = {}

@@ -2,7 +2,7 @@
 // match engine/src/scene.rs, effects.rs, texture.rs and lib.rs.
 import { Matrix3, Matrix4, ShapeUtils, Vector2, Vector3 } from 'three'
 import { PATTERNS, type Bundle, type MaterialDoc, type TextureDoc, type TextureLayer, type Vec3 } from '../core/schema.ts'
-import { compileRoom, floorPoints, type Part } from '../core/compile.ts'
+import { compileRoom, floorPoints, hidden as leftOut, type Part } from '../core/compile.ts'
 import { bounds } from '../core/geometry.ts'
 import { atlasUv, lightCharts, packAtlas } from '../core/atlas.ts'
 import { resolveEnvironment, resolveMaterial, resolveTexture } from '../core/library.ts'
@@ -45,7 +45,7 @@ export function buildScene(b: Pick<Bundle, 'room' | 'objects' | 'materials' | 't
   const poses = c.pivots.map(p => pose(p, shot.time, now)), worlds: Matrix4[] = []; c.pivots.forEach((p, i) => worlds.push(p.parent < 0 ? poses[i].matrix : worlds[p.parent].clone().multiply(poses[i].matrix)))
   // Light is baked for things at rest: the viewer moves them later.
   const placeOf = (x: { pivot: number; matrix: Matrix4; world?: Matrix4 }) => shot.bake && x.world ? x.world : x.pivot < 0 ? x.matrix : worlds[x.pivot].clone().multiply(x.matrix), lookOf = (x: { pivot: number }): Look => shot.bake || x.pivot < 0 ? REST : poses[x.pivot].look
-  const hidden = (cut?: string) => { const q = cut ? c.cuts[cut] : undefined; return !!q && (cam.x - q.point[0]) * q.normal[0] + (cam.y - q.point[1]) * q.normal[1] + (cam.z - q.point[2]) * q.normal[2] <= 0 }
+  const hidden = (cut?: string) => leftOut(c, cut, cam.x, cam.y, cam.z)
 
   // ---- materials
   const mats: number[][] = [], matKeys = new Map<string, number>(), textures: { doc: TextureDoc; need: number }[] = [], texKeys = new Map<string, number>()

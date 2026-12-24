@@ -182,20 +182,22 @@ export const opening = z.strictObject({
   grid: z.tuple([z.int().min(1).max(16), z.int().min(1).max(24)]).default([1, 1]),
   pane: materialUse.nullable().optional(), sill: num(0, 1).default(0), open: num(-170, 170).default(0),
 })
+/** How a wall comes in over the room on its way up: a sloping ceiling, or half a tunnel. */
+export const lean = z.strictObject({ in: num(0.02, 20), from: num(0, 20).default(0), shape: z.enum(['round', 'straight']).default('round') })
 export const wall = z.strictObject({
-  id: layerId, side: z.enum(['north', 'south', 'east', 'west']).optional(), from: vec2.optional(), to: vec2.optional(),
+  id: layerId, side: z.enum(['north', 'south', 'east', 'west']).optional(), from: vec2.optional(), to: vec2.optional(), edge: z.int().min(0).max(63).optional(),
   height: num(0.05, 30).optional(), base: num(-5, 30).default(0), thickness: num(0.01, 3).default(0.12), align: z.enum(['outside', 'center']).default('outside'),
   material: materialUse.default('builtin:plaster_white'), outerMaterial: materialUse.optional(), edgeMaterial: materialUse.optional(),
   wainscot: z.strictObject({ height: num(0.05, 10), material: materialUse, cap: num(0, 0.3).default(0.03) }).optional(),
-  baseboard: z.boolean().default(true), cutaway: z.boolean().optional(), openings: z.array(opening).max(24).default([]),
+  baseboard: z.boolean().default(true), cutaway: z.boolean().optional(), shadow: z.boolean().optional(), lean: lean.optional(), openings: z.array(opening).max(24).default([]),
 }).superRefine((w, c) => {
-  if (!w.side && !(w.from && w.to)) c.addIssue({ code: 'custom', message: 'a wall needs side, or both from and to' })
+  if (!w.side && w.edge === undefined && !(w.from && w.to)) c.addIssue({ code: 'custom', message: 'a wall needs side, or edge, or both from and to' })
 })
 export const zone = z.strictObject({ id: layerId, points: z.array(vec2).min(3).max(64), material: materialUse, raise: num(-1, 3).default(0.002) })
 export const layout = z.strictObject({
   width: num(0.5, 40).default(5), depth: num(0.5, 40).default(5), height: num(0.5, 20).default(2.6),
   floor: z.strictObject({ material: materialUse.default('builtin:oak_floor'), edgeMaterial: materialUse.optional(), thickness: num(0.01, 3).default(0.15), points: z.array(vec2).min(3).max(64).optional(), zones: z.array(zone).max(24).default([]) }).prefault({}),
-  ceiling: z.strictObject({ enabled: z.boolean().default(false), material: materialUse.default('builtin:plaster_white'), thickness: num(0.01, 2).default(0.1) }).prefault({}),
+  ceiling: z.strictObject({ enabled: z.boolean().default(false), material: materialUse.default('builtin:plaster_white'), thickness: num(0.01, 2).default(0.1), shadow: z.boolean().optional() }).prefault({}),
   walls: z.array(wall).max(32).default([]),
   baseboard: z.strictObject({ height: num(0.01, 1), depth: num(0.002, 0.2).default(0.012), material: materialUse.default('builtin:white') }).nullable().default(null),
   cutaway: z.boolean().default(true),
@@ -222,7 +224,7 @@ export const cameraView = z.strictObject({ id: layerId, name: label.optional(), 
 export const view = z.strictObject({ autoRotate: num(-20, 20).default(0), minDistance: num(0.05, 60).default(0.4), maxDistance: num(0.1, 80).default(30), minPolar: num(0, 180).default(4), maxPolar: num(0, 180).default(100) })
 export const placement = z.strictObject({
   id: layerId, object: assetRef, position: vec3.default([0, 0, 0]), rotation: z.union([num(-3600, 3600), angles]).default(0), scale: z.union([num(0.01, 100), size3]).default(1),
-  wall: layerId.optional(), materials: z.record(layerId, materialUse).optional(), hidden: z.boolean().default(false), animate,
+  wall: layerId.optional(), cutaway: z.boolean().optional(), shadow: z.boolean().optional(), materials: z.record(layerId, materialUse).optional(), hidden: z.boolean().default(false), animate,
 })
 export const roomLight = z.strictObject({ id: layerId, kind: z.enum(['point', 'spot', 'area']), position: vec3, rotation: angles.default([0, 0, 0]), target: vec3.optional(), ...lightCommon, animate })
 export const roomDoc = z.strictObject({
@@ -235,7 +237,8 @@ export const roomDoc = z.strictObject({
   for (const key of ['lights', 'cameras', 'placements'] as const) unique(r[key], [key], c)
   unique(r.layout.walls, ['layout', 'walls'], c)
   r.layout.walls.forEach((w, i) => unique(w.openings, ['layout', 'walls', i, 'openings'], c))
-  const walls = new Set(r.layout.walls.map(w => w.id))
+  const walls = new Set(r.layout.walls.map(w => w.id)), edges = r.layout.floor.points?.length ?? 4
+  r.layout.walls.forEach((w, i) => { if (w.edge !== undefined && w.edge >= edges) c.addIssue({ code: 'custom', path: ['layout', 'walls', i, 'edge'], message: `the floor has ${edges} edges, numbered from 0` }) })
   r.placements.forEach((p, i) => { if (p.wall && !walls.has(p.wall)) c.addIssue({ code: 'custom', path: ['placements', i, 'wall'], message: `unknown wall "${p.wall}"` }) })
 })
 function unique(list: { id: string }[], path: (string | number)[], c: z.RefinementCtx) {

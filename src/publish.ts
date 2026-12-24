@@ -8,7 +8,7 @@ import { bakeLight, QUALITY, takePhoto } from './render/photo.ts'
 import { Refused, type Store } from './store.ts'
 
 /** Raise when an older viewer could not show rooms made from now on; the site keeps the old viewers. */
-export const VIEWER = 1
+export const VIEWER = 2
 export const SITE = (process.env.MUROOM_SITE ?? 'https://muroom.hansode.club').replace(/\/$/, '')
 type Account = { site: string; muse: string; key: string; rooms: Record<string, string> }
 const file = (s: Store) => join(s.home, 'publish.json')

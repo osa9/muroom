@@ -10,7 +10,7 @@ type Key = { hash: string; muse: string }
 // Anyone may publish, so these limits are what keeps the site free of charge: R2 costs nothing up to 10 GB, a million
 // writes and ten million reads a month. Visitors read at most 3 million files, as the free Workers plan ends at 100,000
 // requests a day; finishing a room looks up to 40 files, so 5,000 writes a day are at most 6 million more.
-const MB = 1048576, LIMIT = { file: 12 * MB, room: 25 * MB, files: 40, /** Of one key. */ mine: 20, writes: 300, /** Of one address, a day. */ newKeys: 5, /** Of the whole site. */ keys: 1000, rooms: 300, stored: 5000 * MB, plans: 1000, allWrites: 5000 }, VIEWERS = [1], DAY = 86400000
+const MB = 1048576, LIMIT = { file: 12 * MB, room: 25 * MB, files: 40, /** Of one key. */ mine: 20, writes: 300, /** Of one address, a day. */ newKeys: 5, /** Of the whole site. */ keys: 1000, rooms: 300, stored: 5000 * MB, plans: 1000, allWrites: 5000 }, VIEWERS = [1, 2], DAY = 86400000
 const TYPES: Record<string, string> = { json: 'application/json', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }, NAME = /^(room\.json|atlas\.json|light\.png|dir\.png|cover\.png|a-[0-9a-f]{64}\.(png|jpg|webp))$/, NEEDED = ['room.json', 'atlas.json', 'light.png', 'dir.png', 'cover.png']
 const SAFE = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' }
 class Refused extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status } }
@@ -84,7 +84,7 @@ const nothing = () => html('<!doctype html><html lang="ja"><meta charset="utf-8"
 async function page(env: Env, id: string, origin: string) {
   const r = await env.DB.prepare('SELECT rooms.*, keys.muse FROM rooms JOIN keys ON keys.hash = rooms.owner WHERE id = ?').bind(id).first<Room & { muse: string }>(); if (!r?.files) return nothing()
   const from = r.origin ? await env.DB.prepare('SELECT rooms.id, rooms.name, keys.muse FROM rooms JOIN keys ON keys.hash = rooms.owner WHERE id = ? AND files IS NOT NULL').bind(r.origin).first<{ id: string; name: string; muse: string }>() : null
-  const files = Object.fromEntries(list(r.files).map(f => [f.file, f.hash])), title = esc(`${r.name} — ${r.muse}`), v = `/v/${r.viewer}`, data = JSON.stringify({ id, name: r.name, muse: r.muse, files, fork: !!r.fork, from }).replace(/</g, '\\u003c')
+  const files = Object.fromEntries(list(r.files).map(f => [f.file, f.hash])), title = esc(`${r.name} — ${r.muse}`), v = `/v/${r.viewer}`, data = JSON.stringify({ id, viewer: r.viewer, name: r.name, muse: r.muse, files, fork: !!r.fork, from }).replace(/</g, '\\u003c')
   return html(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#14130f"><title>${title}</title><meta name="description" content="${esc(r.about.slice(0, 200))}"><meta property="og:title" content="${title}"><meta property="og:description" content="${esc(r.about.slice(0, 200))}"><meta property="og:image" content="${origin}/d/${id}/${files['cover.png']}/cover.png"><meta name="twitter:card" content="summary_large_image"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="${v}/viewer.css"></head><body><div id="app"></div><script type="application/json" id="room">${data}</script><script type="module" src="${v}/viewer.js"></script></body></html>`)
 }
 

@@ -3,7 +3,7 @@
 import * as T from 'three'
 import type { Bundle, CameraView, MaterialDoc, RenderDoc, TextureDoc } from '../../../src/core/schema.ts'
 import { resolveEnvironment, resolveMaterial, resolveTexture, type Environment } from '../../../src/core/library.ts'
-import { compileRoom, floorPoints, type Compiled, type Part } from '../../../src/core/compile.ts'
+import { compileRoom, floorPoints, heart, hidden, type Compiled, type Part } from '../../../src/core/compile.ts'
 import { bounds } from '../../../src/core/geometry.ts'
 import { atlasUv, lightCharts, type Atlas, type AtlasChart } from '../../../src/core/atlas.ts'
 import type { SavedLight } from './saved.ts'
@@ -50,8 +50,8 @@ export class Engine {
   private target(w: number, h: number, samples: number) { const t = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, samples }); t.depthTexture = new T.DepthTexture(w, h, T.UnsignedIntType); return t }
 
   // ------------------------------------------------------------- building
-  async load(bundle: Bundle, saved: SavedLight) {
-    const turn = ++this.generation, compiled = compileRoom(bundle), mats: Mat[] = [], keys = new Map<string, number>(), used: TextureDoc[] = []
+  async load(bundle: Bundle, saved: SavedLight, old = false) {
+    const turn = ++this.generation, compiled = compileRoom(bundle, undefined, old), mats: Mat[] = [], keys = new Map<string, number>(), used: TextureDoc[] = []
     const matOf = async (p: Part) => {
       const doc = resolveMaterial(p.material, bundle.materials), { name: _n, base: _b, ...look } = doc, twoSided = !!doc.doubleSided || p.sheet, key = JSON.stringify(look) + twoSided
       let i = keys.get(key)
@@ -101,7 +101,7 @@ export class Engine {
   private cutaway(cut: string | undefined, o: T.Object3D) { if (cut) this.cuts.get(cut)?.push(o) ?? this.cuts.set(cut, [o]) }
   private setupSky() {
     const e = this.env!, l = this.bundle!.room.layout; this.sky = skyUniforms(e); const pts = floorPoints(l), xs = pts.map(p => p[0]), zs = pts.map(p => p[1])
-    this.g.uBoxMin.value.set(Math.min(...xs), 0, Math.min(...zs)); this.g.uBoxMax.value.set(Math.max(...xs), l.height, Math.max(...zs)); this.g.uProbe.value.addVectors(this.g.uBoxMin.value, this.g.uBoxMax.value).multiplyScalar(0.5).setY(Math.min(1.3, l.height * 0.5)); this.g.uReflect.value = this.render!.reflections; this.g.uGi.value = this.render!.giIntensity
+    this.g.uBoxMin.value.set(Math.min(...xs), 0, Math.min(...zs)); this.g.uBoxMax.value.set(Math.max(...xs), l.height, Math.max(...zs)); this.g.uProbe.value.addVectors(this.g.uBoxMin.value, this.g.uBoxMax.value).multiplyScalar(0.5).setY(Math.min(1.3, l.height * 0.5)); { const [x, z] = heart(l); this.g.uProbe.value.setX(x).setZ(z) } this.g.uReflect.value = this.render!.reflections; this.g.uGi.value = this.render!.giIntensity
     const dome = e.background === 'environment' ? skyMesh(this.sky) : gradientMesh(e.backgroundColor, e.backgroundColor2 === '#000000' ? e.backgroundColor : e.backgroundColor2, this.g.uExposure); this.scene.add(dome); this.trash.push(dome.geometry, dome.material as T.Material)
     this.g.uExposure.value = this.render!.exposure
     for (const p of this.compiled!.portals) { // a window shows a real view even when a distant, zoomed-in camera covers only a sliver of sky
@@ -164,7 +164,7 @@ export class Engine {
   private pose(time: number, now = Date.now()) { const p = this.compiled?.pivots; if (!p) return; const looks = p.map((q, i) => pose(q, time, now, this.nodes[i])); for (const l of this.looks) l.apply(looks[l.pivot]) }
   private draw(to: T.WebGLRenderTarget, fx: T.WebGLRenderTarget) {
     const cam = this.camera; cam.updateMatrixWorld()
-    for (const [id, list] of this.cuts) { const c = this.compiled!.cuts[id], show = !c || (cam.position.x - c.point[0]) * c.normal[0] + (cam.position.y - c.point[1]) * c.normal[1] + (cam.position.z - c.point[2]) * c.normal[2] > 0; for (const o of list) o.visible = show }
+    for (const [id, list] of this.cuts) { const show = !hidden(this.compiled!, id, ...cam.position.toArray()); for (const o of list) o.visible = show }
     this.shadows(); cam.layers.set(0); this.renderer.setRenderTarget(to); this.renderer.clear(); this.renderer.render(this.scene, cam)
     const has = !!this.compiled!.effects.length || this.env!.weather !== 'none'
     if (has) { this.fx.uDepth.value = to.depthTexture; this.fx.uRes.value.set(to.width, to.height); this.fx.uProjInv.value.copy(cam.projectionMatrixInverse); this.fx.uTime.value = this.time; cam.layers.set(FX); this.renderer.setRenderTarget(fx); const c = this.renderer.getClearColor(new T.Color()), a = this.renderer.getClearAlpha(); this.renderer.setClearColor(0, 0); this.renderer.clear(); this.renderer.render(this.scene, cam); this.renderer.setClearColor(c, a) }

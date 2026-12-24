@@ -1,13 +1,14 @@
 // Dice for a room. Left alone, everyone drifts to the same cosy bedroom at
 // night seen from the corner; chance is a cheap way out of that.
 import { randomInt } from 'node:crypto'
+import { shaped, SHAPE_NAMES, views } from './shapes.ts'
 
 const pick = <T>(l: readonly T[]) => l[randomInt(l.length)], some = <T>(l: readonly T[], n: number) => { const rest = [...l]; return Array.from({ length: n }, () => rest.splice(randomInt(rest.length), 1)[0]) }
 const PLACES = ['attic with a sloping mood and stacked boxes', 'greenhouse that became a living room', 'back room of a shop', 'kitchen where everything happens', 'bathroom worth staying in', 'music practice room', 'sewing or repair workshop', 'one-room flat right after moving in', 'summer house by the water', 'library corner with a ladder', 'tatami room at the grandparents', 'ship or train cabin', 'painter\'s studio', 'laundry room and drying clothes', 'tiny cafe counter', 'observatory', 'hallway and entrance with shoes and umbrellas', 'cellar for hobbies', 'classroom after school', 'mountain hut', 'rooftop shed', 'bedroom of a collector', 'waiting room of a small clinic', 'dressing room'] as const
 const SHAPES: { say: string; layout: object; view: [number[], number[], number] }[] = [
   { say: 'long and narrow, 2.4 x 6 m', layout: { width: 2.4, depth: 6 }, view: [[6, 5.2, 7], [0, 0.8, 0], 34] }, { say: 'tiny, 2.6 x 2.6 m, every centimetre used', layout: { width: 2.6, depth: 2.6, height: 2.3 }, view: [[4.6, 3.9, 4.6], [0, 0.8, 0], 31] },
   { say: 'wide and low, 7 x 3.4 m', layout: { width: 7, depth: 3.4, height: 2.2 }, view: [[4.5, 5.2, 8.5], [0, 0.6, 0], 40] }, { say: 'tall, 3.6 x 3.6 m and 4.2 m high', layout: { width: 3.6, depth: 3.6, height: 4.2 }, view: [[7.5, 5.2, 7.5], [0, 1.8, 0], 33] },
-  { say: 'L-shaped floor', layout: { width: 5.6, depth: 5, floor: { points: [[-2.8, -2.5], [2.8, -2.5], [2.8, 0.3], [0.4, 0.3], [0.4, 2.5], [-2.8, 2.5]] } }, view: [[7.6, 6.8, 7.6], [0, 0.6, 0], 33] }, { say: 'cut corner, five sides', layout: { width: 5, depth: 5, floor: { points: [[-2.5, -2.5], [2.5, -2.5], [2.5, 0.8], [0.8, 2.5], [-2.5, 2.5]] } }, view: [[7.4, 6, 7.4], [0, 0.8, 0], 32] },
+  ...(['L', 'T', 'U', 'cut', 'wedge', 'hexagon', 'round', 'tunnel', 'attic'] as const).map(k => { const layout = shaped(k)!, v = views(layout)[0]; return { say: `${k}: ${SHAPE_NAMES.find(n => n.startsWith(k.toLowerCase() + ' '))!.replace(/^\S+ \(|\)$/g, '')} (more with: shape ${k})`, layout, view: [v.position, v.target, v.fov] as [number[], number[], number] } }),
   { say: 'a raised part 0.35 m above the rest', layout: { width: 5.2, depth: 4.6, floor: { zones: [{ id: 'raised', points: [[-2.6, -2.3], [0.2, -2.3], [0.2, 2.3], [-2.6, 2.3]], raise: 0.35, material: 'builtin:tatami' }] } }, view: [[7.6, 5.6, 6.8], [0, 0.8, 0], 31] },
 ]
 const VIEWS = ['the dollhouse view of "start"', 'eye level from the doorway, fov 60 (close the room: four walls and a ceiling)', 'from a seat, looking at what the owner looks at', 'low, 0.5 m, as a cat sees it', 'straight on, like a stage set: camera on the middle axis, fov 25', 'nearly from above, like a plan', 'from outside through the window'] as const

@@ -631,3 +631,26 @@ export function splitAt(geo: Geo, y: number): { low: Geo; high: Geo } {
   }
   return { low: make(-1), high: make(1) }
 }
+/** Cuts a shape along horizontal lines, keeping its charts, and may move its vertices; `band` counts the lines below each. */
+export function bend(geo: Geo, lines: number[], move: (x: number, y: number, z: number, n: Vec3, band: number) => { p: Vec3; n: Vec3 }): Geo {
+  const b = new Builder(), at = [...lines].sort((p, q) => p - q)
+  const row = (v: number) => [...geo.position.subarray(v * 3, v * 3 + 3), ...geo.normal.subarray(v * 3, v * 3 + 3), ...geo.uv.subarray(v * 2, v * 2 + 2), ...geo.fit.subarray(v * 2, v * 2 + 2), ...geo.lm.subarray(v * 2, v * 2 + 2)]
+  const clip = (poly: number[][], y: number, keep: 1 | -1) => poly.flatMap((a, k) => { const c = poly[(k + 1) % poly.length], da = (a[1] - y) * keep, dc = (c[1] - y) * keep, t = da / (da - dc); return [...(da >= -1e-7 ? [a] : []), ...((da > 1e-7 && dc < -1e-7) || (da < -1e-7 && dc > 1e-7) ? [a.map((x, q) => x + (c[q] - x) * t)] : [])] })
+  for (const c of geo.charts) {
+    const start = b.p.length / 3, seen = new Map<string, number>()
+    for (let i = 0; i < geo.index.length; i += 3) {
+      if (geo.index[i] < c.start || geo.index[i] >= c.start + c.count) continue
+      const tri = [0, 1, 2].map(k => row(geo.index[i + k])), lo = Math.min(...tri.map(r => r[1])), hi = Math.max(...tri.map(r => r[1]))
+      for (let band = 0; band <= at.length; band++) {
+        const from = band ? at[band - 1] : -Infinity, to = band < at.length ? at[band] : Infinity; if (hi < from + 1e-7 && band && lo < from - 1e-7) continue; if (lo > to - 1e-7 && band < at.length) continue
+        let poly = tri; if (from > -Infinity) poly = clip(poly, from, 1); if (to < Infinity) poly = clip(poly, to, -1); if (poly.length < 3) continue
+        if (Math.abs(hi - lo) < 1e-7 && lo < from - 1e-7) continue
+        const ids = poly.map(r => { const key = band + ':' + r.slice(0, 6).map(x => Math.round(x * 1e6)).join(); let id = seen.get(key); if (id === undefined) { const q = move(r[0], r[1], r[2], [r[3], r[4], r[5]], band); id = b.vertex(q.p, q.n, [r[6], r[7]], [r[8], r[9]], [r[10], r[11]]); seen.set(key, id) } return id })
+        for (let k = 2; k < ids.length; k++) if (ids[0] !== ids[k - 1] && ids[k - 1] !== ids[k] && ids[0] !== ids[k]) b.idx.push(ids[0], ids[k - 1], ids[k])
+        if (Math.abs(hi - lo) < 1e-7) break
+      }
+    }
+    if (b.p.length / 3 > start) b.chart(start)
+  }
+  return b.done()
+}

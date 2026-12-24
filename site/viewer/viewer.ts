@@ -9,7 +9,7 @@ import { loadLight, toBlob } from './engine/saved.ts'
 import './style.css'
 
 /** What the page brings along: which files belong to this room. File addresses contain their hash, so they never change. */
-type Page = { id: string; name: string; muse: string; files: Record<string, string>; fork: boolean; from: { id: string; name: string; muse: string } | null }
+type Page = { id: string; viewer: number; name: string; muse: string; files: Record<string, string>; fork: boolean; from: { id: string; name: string; muse: string } | null }
 const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900
 /** The ones with a picture are always there, the others behind the three dots. */
 const SLIDERS: [keyof RenderDoc, string, number, number, number, string?][] = [['exposure', '明るさ', 0.2, 3, 0.01, 'sun'], ['temperature', 'あたたかさ', -1, 1, 0.01, 'flame'], ['bloom', 'きらきら', 0, 1.5, 0.01, 'sparkle'], ['softFocus', 'ふんわり', 0, 1, 0.01, 'cloud'], ['contrast', 'コントラスト', 0.6, 1.6, 0.01], ['saturation', '彩度', 0, 2, 0.01], ['vignette', '周辺の暗さ', 0, 1, 0.01], ['giIntensity', '間接光', 0, 2, 0.01], ['reflections', '映り込み', 0, 2, 0.01], ['whiteEdges', '白い縁', 0, 1, 0.01], ['grain', '粒子', 0, 1, 0.01]]
@@ -51,7 +51,7 @@ async function start(page: Page) {
     const reset = round('undo', 'もとに戻す'), rest = round('more', 'もっと'), last = el('label', { className: 'row', hidden: !all, 'data-extra': '1' }, '仕上げ', tone); rest.setAttribute('aria-expanded', String(all)); rest.onclick = () => { all = !all; rest.setAttribute('aria-expanded', String(all)); for (const r of panel.querySelectorAll<HTMLElement>('[data-extra]')) r.hidden = !all }; reset.onclick = () => { for (const k of Object.keys(mine)) delete mine[k as keyof RenderDoc]; engine.adjust(structuredClone(base())); describe(); dirty = 3 }
     panel.replaceChildren(...rows, last, el('div', { className: 'ends' }, reset, rest))
   }
-  try { describe(); await engine.load(bundle, light) } catch (e) { console.error(e); return fail('この部屋は表示できませんでした') }
+  try { describe(); await engine.load(bundle, light, page.viewer < 2) } catch (e) { console.error(e); return fail('この部屋は表示できませんでした') }
   controls.limits(bundle.room); resize(); controls.go(bundle.room.cameras[0], true); controls.autoRotate = bundle.room.view.autoRotate !== 0; marked(bundle.room.cameras[0].id); insideLabel(); dirty = 3; root.classList.add('ready')
 
   // ---- photos

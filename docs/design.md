@@ -36,7 +36,9 @@ publish ── render/light.ts   light of every surface -> light.png, dir.png, a
 
 **The viewer** builds shapes and textures from the room document, puts the light on them, and adds what depends on the eye or on time: shine from one reflection probe, highlights of lamps, the sun's shadow, movement, smoke, glow. Photos average 24-48 slightly different frames.
 
-**Old rooms stay as they were.** A room remembers the number of the viewer it was made for, and old viewers stay on the site.
+**Old rooms stay as they were.** A room remembers the number of the viewer it was made for, and old viewers stay on the site. Version 2 brought walls that face the floor in bent rooms and meet properly at inner corners; the current code builds rooms of version 1 the old way (`old` in `compile.ts`), so both folders hold the same viewer.
+
+**Seen from outside and inside.** Parts carry the name of a cut. `hidden` in `compile.ts` decides for photos and viewer alike: from inside the floor plan everything is there; from outside, walls and ceiling behind which the camera is, and furniture marked `cutaway` that stands in front, are left out. Light is baked once with all of it, except for what has `shadow: false`.
 
 **Forking.** `fork` reads the same files as the viewer, checks everything like hand-written input, gives clashing ids new names, and remembers the origin. The site shows a link to it as long as it is online.
 

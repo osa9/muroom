@@ -1,6 +1,7 @@
 // Measuring rooms, finding likely mistakes, and the neutral set for previews.
+import { Vector3 } from 'three'
 import { bounds, transform } from './core/geometry.ts'
-import { compileObject, compileRoom, empty, measure, measureObject, r3, surfaceBelow, wallFrames, type Part } from './core/compile.ts'
+import { compileObject, compileRoom, empty, measure, measureObject, r3, floorPoints, hidden, leanAt, surfaceBelow, toEdge, wallFrames, within, type Part } from './core/compile.ts'
 import { object as objectShape, roomDoc, type Bundle, type ObjectDoc, type Placement, type RoomDoc, type Vec3 } from './core/schema.ts'
 import type { Kind, Store } from './store.ts'
 
@@ -16,12 +17,13 @@ export function settle(room: RoomDoc, p: Placement, lib: (id: string) => ObjectD
 }
 /** Finds the mistakes that are easy to make when placing things by numbers. */
 export function inspect(b: Bundle) {
-  const all = compileRoom(b), problems: { ids: string[]; text: string }[] = all.warnings.map(t => ({ ids: [], text: t })), groups = Map.groupBy(all.parts, p => p.owner), l = b.room.layout, frames = wallFrames(l), solid = all.parts.filter(p => p.owner !== 'room' || !/^(wall|ceiling)/.test(p.layer))
+  const all = compileRoom(b), problems: { ids: string[]; text: string }[] = all.warnings.map(t => ({ ids: [], text: t })), groups = Map.groupBy(all.parts, p => p.owner), l = b.room.layout, frames = wallFrames(l), floor = floorPoints(l), bent = !!l.floor.points || l.walls.some(w => w.from), solid = all.parts.filter(p => p.owner !== 'room' || !/^(wall|ceiling)/.test(p.layer))
   const boxes = b.room.placements.filter(p => !p.hidden).flatMap(p => { const m = measure(groups.get(p.id) ?? []); return m ? [{ p, ...m }] : [] })
   for (const { p, min, max } of boxes) {
     const near = (e: number) => frames.some(f => { const d = [[min[0], min[2]], [max[0], max[2]], [min[0], max[2]], [max[0], min[2]]].map(([x, z]) => (x - f.left[0]) * f.normal[0] + (z - f.left[1]) * f.normal[2]); return Math.min(...d) < e })
-    if (max[0] < -l.width / 2 - 0.3 || min[0] > l.width / 2 + 0.3 || max[2] < -l.depth / 2 - 0.3 || min[2] > l.depth / 2 + 0.3) problems.push({ ids: [p.id], text: `${p.id} is outside the room` })
-    else if (frames.some(f => { const d = [[min[0], min[2]], [max[0], max[2]], [min[0], max[2]], [max[0], min[2]]].map(([x, z]) => (x - f.left[0]) * f.normal[0] + (z - f.left[1]) * f.normal[2]); return f.wall.align === 'outside' && !f.wall.from && Math.min(...d) < -0.04 && p.wall !== f.wall.id })) problems.push({ ids: [p.id], text: `${p.id} goes through a wall` })
+    const out = (x: number, z: number) => !within(floor, x, z) && toEdge(floor, x, z) > 0.3
+    if ([[min[0], min[2]], [max[0], max[2]], [min[0], max[2]], [max[0], min[2]], [(min[0] + max[0]) / 2, (min[2] + max[2]) / 2]].every(([x, z]) => out(x, z))) problems.push({ ids: [p.id], text: `${p.id} is outside the room` })
+    else if (frames.some(f => { const d = [[min[0], min[2]], [max[0], max[2]], [min[0], max[2]], [max[0], min[2]]].map(([x, z]) => (x - f.left[0]) * f.normal[0] + (z - f.left[1]) * f.normal[2]); return f.wall.align === 'outside' && !bent && !f.wall.lean && Math.min(...d) < -0.04 && p.wall !== f.wall.id }) || frames.some(f => (bent || f.wall.lean) && p.wall !== f.wall.id && through(f, groups.get(p.id)!))) problems.push({ ids: [p.id], text: `${p.id} goes through a wall` })
     if (min[1] < -0.03 && !l.floor.zones.some(z => z.raise < 0)) problems.push({ ids: [p.id], text: `${p.id} sinks ${r3(-min[1])} m into the floor` })
     if (min[1] > 0.02 && !p.wall && !p.animate && !near(0.05) && !(l.ceiling.enabled && max[1] > l.height - 0.06)) {
       const others = solid.filter(q => q.owner !== p.id), cx = (min[0] + max[0]) / 2, cz = (min[2] + max[2]) / 2, kx = (max[0] - min[0]) * 0.4, kz = (max[2] - min[2]) * 0.4; let gap = Infinity
@@ -33,9 +35,22 @@ export function inspect(b: Bundle) {
     const a = boxes[i], c = boxes[j], o = [0, 1, 2].map(k => Math.min(a.max[k], c.max[k]) - Math.max(a.min[k], c.min[k])); if (o.some(x => x <= 0.015)) continue
     const v = (q: typeof a) => q.max.reduce((s, x, k) => s * Math.max(0.01, x - q.min[k]), 1), share = o[0] * o[1] * o[2] / Math.min(v(a), v(c)); if (share > 0.5 && Math.max(v(a), v(c)) < 8 * Math.min(v(a), v(c)) && meet(groups.get(a.p.id)!, groups.get(c.p.id)!)) problems.push({ ids: [a.p.id, c.p.id], text: `${a.p.id} and ${c.p.id} occupy the same space` })
   }
-  return { triangles: Math.round(all.parts.reduce((n, p) => n + p.geo.index.length / 3, 0)), placements: boxes.map(({ p, min, max }) => ({ id: p.id, object: p.object, min: min.map(r3), max: max.map(r3) })), problems }
+  // Seen from outside, walls in front are left out; big things that stand there stay, unless their Muse says otherwise.
+  const views = b.room.cameras.filter(c => !within(floor, c.position[0], c.position[2]) || c.position[1] > l.height), hints = boxes.flatMap(({ p, min, max }) => {
+    if (p.cutaway || p.wall || max[1] - min[1] < 0.9 || max[1] < 1.1) return []; const x = (min[0] + max[0]) / 2, z = (min[2] + max[2]) / 2, near = (f: (typeof frames)[number]) => { const e = f.matrix.elements, u = (x - e[12]) * e[0] + (z - e[14]) * e[2], v = (x - e[12]) * e[8] + (z - e[14]) * e[10]; return u > -0.2 && u < f.length + 0.2 && v > 0 && v < 1 }
+    const c = views.find(c => frames.some(f => near(f) && hidden(all, 'wall:' + f.wall.id, ...c.position as Vec3))); return c ? [`${p.id} stands in front in the view "${c.id}". If it is in the way there, give it "cutaway":true: it is then left out while it stands in front, and still seen from inside the room`] : []
+  })
+  return { hints, triangles: Math.round(all.parts.reduce((n, p) => n + p.geo.index.length / 3, 0)), placements: boxes.map(({ p, min, max }) => ({ id: p.id, object: p.object, min: min.map(r3), max: max.map(r3) })), problems }
 }
 
+/** Whether something is on both sides of a wall's face, somewhere along that wall. */
+function through(f: ReturnType<typeof wallFrames>[number], list: Part[]) {
+  let inside = false, beyond = false; const e = f.matrix.elements, v = new Vector3()
+  for (const p of list) for (let i = 0; i < p.geo.position.length; i += 9) {
+    v.fromArray(p.geo.position, i).applyMatrix4(p.world); const u = (v.x - e[12]) * e[0] + (v.z - e[14]) * e[2], z = (v.x - e[12]) * e[8] + (v.z - e[14]) * e[10] - (f.wall.lean ? leanAt(f, v.y) : 0)
+    if (u < 0.02 || u > f.length - 0.02 || v.y < f.wall.base || v.y > f.wall.base + f.height || z < -f.wall.thickness * 3) continue; if (z > 0.02) inside = true; if (z < -0.04) beyond = true
+  } return inside && beyond
+}
 /** Whether solid parts really overlap: drawers under a desk are inside its outline but touch nothing. */
 function meet(a: Part[], b: Part[]) {
   const boxes = (l: Part[]) => l.map(p => bounds(p.geo.position, p.world)), A = boxes(a), B = boxes(b)
